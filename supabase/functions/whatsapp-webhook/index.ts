@@ -96,6 +96,20 @@ serve(async (req) => {
     }
 
     const senderPhone = cleanPhone(body.sender.identifier)
+
+    // Trava de reenvio velho: a Z-API as vezes reentrega mensagens horas depois, com id diferente,
+    // mas mantendo a hora original em metadata.moment. Mensagem com mais de 15 min e descartada.
+    {
+      const rawMoment: any = body.metadata?.moment ?? raw.metadata?.moment ?? body.created ?? raw.created
+      let tsMs = NaN
+      if (typeof rawMoment === 'number') tsMs = rawMoment < 1e12 ? rawMoment * 1000 : rawMoment
+      else if (typeof rawMoment === 'string' && rawMoment) tsMs = /^\d+$/.test(rawMoment) ? (Number(rawMoment) < 1e12 ? Number(rawMoment) * 1000 : Number(rawMoment)) : Date.parse(rawMoment)
+      console.log('[ELOS] moment:', String(rawMoment), '| idade_min:', Number.isFinite(tsMs) ? Math.round((Date.now() - tsMs) / 60000) : 'n/a')
+      if (Number.isFinite(tsMs) && Date.now() - tsMs > 15 * 60 * 1000) {
+        console.log('[ELOS] Pulando: mensagem antiga (reenvio tardio da Z-API)')
+        return ok({ skipped: 'stale_message' })
+      }
+    }
     console.log('[ELOS] Remetente (clean):', senderPhone)
 
     // Extract channel_id from webhook body (Z-API Omni sends this)
