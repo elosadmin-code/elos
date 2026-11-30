@@ -677,6 +677,16 @@ serve(async (req) => {
         }
         found = people.filter((c) => { const nt = nk(c.name).split(' '); return tt.every((w) => nt.some((x) => x === w || x.startsWith(w) || near(w, x))) })
       }
+      // Homonimos: se o pedido cita um cargo/empresa que so um deles tem, esse e o alvo
+      if (found.length > 1 && Array.isArray(act?.changes)) {
+        const clues: string[] = act.changes
+          .filter((ch: any) => ch && (ch.op === 'remove' || ch.op === 'clear') && typeof ch.value === 'string')
+          .map((ch: any) => keyOf(ch.value)).filter(Boolean)
+        if (clues.length > 0) {
+          const byClue = found.filter((c) => clues.every((cl) => keyOf(`${c.role ?? ''} ${c.company ?? ''}`).includes(cl)))
+          if (byClue.length === 1) found = byClue
+        }
+      }
       if (found.length === 1) return { contact: found[0] }
       if (found.length > 1) return { reply: await askWhich(targetName, found, act), err: 'ambiguous' }
       return { reply: `Não encontrei o contato ${targetName}.`, err: 'not_found' }
