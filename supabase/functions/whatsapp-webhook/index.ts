@@ -2,6 +2,36 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 
+// Distancia de edicao (quantas letras trocar/inserir/tirar): "sium" -> "sim" = 1
+function lev(a: string, b: string): number {
+  const d: number[] = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0]; d[0] = i
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = d[j]
+      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1))
+      prev = tmp
+    }
+  }
+  return d[b.length]
+}
+
+// Resposta de confirmacao tolerante a erro de digitacao. Para APAGAR o criterio do SIM e estrito.
+function classifyYesNo(norm: string): 'yes' | 'no' | null {
+  const YES = ['sim', 'confirmo', 'confirmar', 'pode apagar', 'apaga', 'apague', 'isso', 'iso', 'yes', 's', 'ss']
+  const NO = ['nao', 'cancela', 'cancelar', 'deixa', 'deixa pra la', 'n', 'nope', 'naum', 'no']
+  if (YES.includes(norm)) return 'yes'
+  if (NO.includes(norm)) return 'no'
+  if (norm && !norm.includes(' ')) {
+    const c = norm.replace(/(.)\1+/g, '$1') // "simmm" -> "sim", "naaao" -> "nao"
+    if (YES.includes(c)) return 'yes'
+    if (NO.includes(c)) return 'no'
+    if (c.length >= 4 && lev(c, 'sim') <= 1) return 'yes' // sium, simn, ssim
+    if (c.length >= 3 && lev(c, 'nao') <= 1) return 'no'
+  }
+  return null
+}
+
 function cleanPhone(phone: string): string {
   // Remove non-digits AND strip @s.whatsapp.net suffix if present
   return (phone ?? '').split('@')[0].replace(/\D/g, '')
@@ -416,12 +446,18 @@ serve(async (req) => {
     // fica guardado em processed_messages com a chave pdel:<usuario>:<contato>.
     {
       const norm = messageText.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z\s]/g, '').trim()
-      const isYes = ['sim', 'confirmo', 'confirmar', 'pode apagar', 'apaga', 'apague', 'isso'].includes(norm)
-      const isNo = ['nao', 'cancela', 'cancelar', 'deixa', 'deixa pra la'].includes(norm)
-      if (isYes || isNo) {
+      const yn = classifyYesNo(norm)
+      const isYes = yn === 'yes'
+      const isNo = yn === 'no'
+      const singleWord = norm.length > 0 && norm.length <= 8 && !norm.includes(' ')
+      if (isYes || isNo || singleWord) {
         const since = new Date(Date.now() - 10 * 60 * 1000).toISOString()
         const { data: pend } = await supabase.from('processed_messages').select('msg_key')
           .like('msg_key', `pdel:${userId}:%`).gte('created_at', since).order('created_at', { ascending: false }).limit(1)
+        if (pend && pend.length > 0 && !isYes && !isNo) {
+          await replyToUser('Não entendi. Responda *SIM* para apagar ou *NÃO* para cancelar.')
+          return ok({ action: 'delete_contact', reprompt: true })
+        }
         if (pend && pend.length > 0) {
           const cids = String(pend[0].msg_key).split(':')[2].split(',').filter(Boolean)
           await supabase.from('processed_messages').delete().like('msg_key', `pdel:${userId}:%`)
@@ -499,7 +535,8 @@ serve(async (req) => {
             if (toks.length > 0) {
               const hits = ordered.filter((c) => {
                 const hay = kk(`${c.name} ${c.role ?? ''} ${c.company ?? ''}`)
-                return toks.every((t) => hay.includes(t))
+                const hw = hay.split(/\s+/)
+                return toks.every((t) => hay.includes(t) || (t.length >= 4 && hw.some((w) => lev(t, w) <= 1)))
               })
               if (hits.length === 1) chosen = hits[0]
               else if (hits.length > 1) {
