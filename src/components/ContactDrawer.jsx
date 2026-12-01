@@ -18,6 +18,18 @@ const emptyForm = { name: '', company: '', role: '', whatsapp: '', notes: '', ta
 
 export default function ContactDrawer({ contact, onClose, onRefresh, userId }) {
   const [tab, setTab] = useState('perfil')
+  const [wide, setWide] = useState(() => {
+    try { return localStorage.getItem('elos_drawer_wide') === '1' } catch (_e) { return false }
+  })
+  const toggleWide = () => {
+    setWide((w) => {
+      const next = !w
+      try { localStorage.setItem('elos_drawer_wide', next ? '1' : '0') } catch (_e) { /* sem storage, segue */ }
+      return next
+    })
+  }
+  // tags internas do sistema ([msgid:...], [ZAPI:...]) nao aparecem para o usuario
+  const cleanNote = (t) => String(t ?? '').replace(/\s*\[(msgid|ZAPI):[^\]]*\]/g, '').trim()
   const [history, setHistory] = useState([])
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
@@ -174,7 +186,7 @@ export default function ContactDrawer({ contact, onClose, onRefresh, userId }) {
   return (
     <>
       <div className={`drawer-overlay${isOpen ? ' open' : ''}`} onClick={onClose} />
-      <aside className={`contact-drawer${isOpen ? ' open' : ''}`}>
+      <aside className={`contact-drawer${isOpen ? ' open' : ''}${wide ? ' wide' : ''}`}>
 
         {/* Header */}
         <div className="drawer-header">
@@ -191,6 +203,19 @@ export default function ContactDrawer({ contact, onClose, onRefresh, userId }) {
               <div className="drawer-contact-name">Novo contato</div>
             )}
           </div>
+          <button className="drawer-close drawer-expand" onClick={toggleWide} aria-label={wide ? 'Reduzir painel' : 'Ampliar painel'} title={wide ? 'Reduzir' : 'Ampliar'}>
+            {wide ? (
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/>
+                <line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>
+              </svg>
+            ) : (
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/>
+                <line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+              </svg>
+            )}
+          </button>
           <button className="drawer-close" onClick={onClose} aria-label="Fechar">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
               <line x1="18" y1="6" x2="6" y2="18"/>
@@ -433,7 +458,7 @@ export default function ContactDrawer({ contact, onClose, onRefresh, userId }) {
                       <div className="history-content">
                         <div className="history-date">{formatDate(entry.contacted_at)}</div>
                         <div className="history-channel">{entry.channel || 'WhatsApp'}</div>
-                        {entry.notes && <div className="history-notes">{entry.notes}</div>}
+                        {cleanNote(entry.notes) && <div className="history-notes">{cleanNote(entry.notes)}</div>}
                       </div>
                     </li>
                   ))}
