@@ -1,7 +1,7 @@
 // morning-digest — Elos
 // Roda todo dia 7h30 (Brasilia) via pg_cron. Envia por WhatsApp:
 // UMA mensagem por usuario por manha, com:
-//   1) D+1: quem foi cadastrado ontem + pergunta do proximo passo (resposta em frase natural)
+//   1) D+1: quem foi cadastrado nas ultimas 24h + pergunta do proximo passo (resposta em frase natural)
 //   2) Retomadas: contatos com cadencia vencida (last_contacted_at + interval_days <= agora)
 // Sem menu numerico: o usuario responde por texto ou audio ("me lembra do Fulano em 3 dias").
 // Idempotente: usa a tabela processed_messages como trava (uma chave por envio).
@@ -95,10 +95,10 @@ serve(async (req) => {
 
   const now = Date.now()
   const today = brtDate(now)
-  const yesterday = brtDate(now - DAY)
-  // Janela UTC que corresponde ao "dia de ontem" em Brasilia
-  const yStart = new Date(Date.parse(`${yesterday}T00:00:00Z`) + BRT_OFFSET).toISOString()
-  const yEnd = new Date(Date.parse(`${today}T00:00:00Z`) + BRT_OFFSET).toISOString()
+  // Janela movel: tudo que foi cadastrado nas ultimas 24 horas (nao "ontem" pelo calendario).
+  // Quem manda um contato de madrugada recebe o aviso no mesmo dia as 7h30; a trava d1:<contato> garante que ninguem aparece duas vezes.
+  const yStart = new Date(now - DAY).toISOString()
+  const yEnd = new Date(now).toISOString()
 
   let sent = 0
   let failed = 0
@@ -116,7 +116,7 @@ serve(async (req) => {
       const phone = profile.whatsapp_number as string
       if (!phone) continue
 
-      // ── Quem foi cadastrado ontem ─────────────────────────────────────────
+      // ── Quem foi cadastrado nas ultimas 24 horas ─────────────────────────────────────────
       const { data: freshAll } = await supabase
         .from('contacts')
         .select('id, name, role, company')
@@ -175,7 +175,7 @@ serve(async (req) => {
         const e1 = firstName(shown[0].name)
         const e2 = firstName((shown[1] ?? shown[0]).name)
         parts.push(
-          `Ontem você cadastrou:\n${list}${extra > 0 ? `\ne mais ${extra}` : ''}`,
+          `Nas últimas 24 horas você cadastrou:\n${list}${extra > 0 ? `\ne mais ${extra}` : ''}`,
           `Qual é o próximo passo? Me diga por texto ou áudio, por exemplo:\n` +
           `"me lembra do ${e1} em 3 dias"\n` +
           `"me ajuda a escrever pra ${e2}"`
