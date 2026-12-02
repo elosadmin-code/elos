@@ -128,7 +128,7 @@ serve(async (req) => {
       // ── Cadencias vencidas ────────────────────────────────────────────────
       const { data: cads } = await supabase
         .from('cadences')
-        .select('contact_id, interval_days, last_contacted_at, contacts(name)')
+        .select('contact_id, interval_days, last_contacted_at, contacts(name, company)')
         .eq('user_id', userId)
 
       const due = (cads ?? [])
@@ -138,6 +138,7 @@ serve(async (req) => {
           return {
             contactId: c.contact_id as string,
             name: (c.contacts?.name ?? 'Contato') as string,
+            company: (c.contacts?.company ?? null) as string | null,
             daysSince: Math.floor((now - last) / DAY),
             overdue: now >= last + c.interval_days * DAY,
           }
@@ -158,7 +159,9 @@ serve(async (req) => {
       }
 
       // Quem ja foi avisado no D+1 nao precisa aparecer de novo como atrasado hoje
-      const dueShown = due.filter((d) => !claimedFresh.some((f) => f.id === d.contactId)).slice(0, MAX_DUE)
+      const dueAll = due.filter((d) => !claimedFresh.some((f) => f.id === d.contactId))
+      const dueShown = dueAll.slice(0, MAX_DUE)
+      const dueExtra = dueAll.length - dueShown.length
 
       if (claimedFresh.length === 0 && dueShown.length === 0) {
         await supabase.from('processed_messages').delete().eq('msg_key', digestKey)
@@ -167,6 +170,7 @@ serve(async (req) => {
       }
 
       const parts: string[] = [`Bom dia! Elos aqui.`]
+      const dueParts: string[] = []
 
       if (claimedFresh.length > 0) {
         const shown = claimedFresh.slice(0, MAX_FRESH)
@@ -187,25 +191,38 @@ serve(async (req) => {
         for (const d of dueShown) {
           const { data: h } = await supabase
             .from('contact_history')
-            .select('notes')
+            .select('notes, next_step')
             .eq('contact_id', d.contactId)
             .order('contacted_at', { ascending: false })
             .limit(1)
             .maybeSingle()
           const note = (h?.notes ?? '').replace(/\s*\[msgid:[^\]]*\]/g, '').replace(/\s*\[ZAPI:[^\]]*\]/g, '').trim()
-          const short = trimNote(note)
+          const step = String((h as any)?.next_step ?? '').trim()
+          const short = trimNote(note, 120)
           const dias = d.daysSince === 1 ? 'dia' : 'dias'
-          lines.push(`• *${d.name}*, ${d.daysSince} ${dias} sem contato${short ? `. Última vez: ${short}` : ''}`)
+          const tail = step ? `. Próximo passo: ${step}` : short ? `. Última vez: ${short}` : ''
+          lines.push(`• *${d.name}*${d.company ? ` (${d.company})` : ''}, ${d.daysSince} ${dias} sem contato${tail}`)
         }
-        parts.push(
-          `${dueShown.length === 1 ? 'Pedindo retomada hoje:' : `${dueShown.length} relações pedindo retomada hoje:`}\n${lines.join('\n')}`
+        const total = dueShown.length + Math.max(dueExtra, 0)
+        dueParts.push(
+          `${total === 1 ? 'Pedindo retomada hoje:' : `${total} relações pedindo retomada hoje:`}\n${lines.join('\n')}${dueExtra > 0 ? `\ne mais ${dueExtra} no painel` : ''}`
         )
         if (claimedFresh.length === 0) {
-          parts.push(`Quer ajuda? Diga, por exemplo: "me ajuda a escrever pra ${firstName(dueShown[0].name)}".`)
+          dueParts.push(`Quer ajuda? Diga, por exemplo: "me ajuda a escrever pra ${firstName(dueShown[0].name)}".`)
         }
       }
 
-      const ok = await sendWhatsApp(phone, parts.join('\n\n'))
+      // Duas mensagens quando ha cadastrados E retomadas; uma so quando ha apenas um dos blocos
+      let ok: boolean
+      if (claimedFresh.length > 0 && dueParts.length > 0) {
+        ok = await sendWhatsApp(phone, parts.join('\n\n'))
+        if (ok) {
+          await new Promise((r) => setTimeout(r, 1500))
+          if (!(await sendWhatsApp(phone, dueParts.join('\n\n')))) console.error('[ELOS-DIGEST] segunda mensagem falhou')
+        }
+      } else {
+        ok = await sendWhatsApp(phone, [...parts, ...dueParts].join('\n\n'))
+      }
       if (ok) {
         sent++
       } else {
