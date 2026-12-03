@@ -1,6 +1,6 @@
 // agenda-reminders — Elos
 // Roda a cada 5 minutos via pg_cron. Avisa por WhatsApp os itens de agenda cujo notify_at ja chegou.
-// Sem envio entre 22h e 6h30 (Brasilia): o que vencer nesse intervalo sai as 6h30, se o compromisso ainda nao passou.
+// Sem envio entre 22h e 6h (Brasilia): o que vencer nesse intervalo sai as 6h, se o compromisso ainda nao passou.
 // Idempotente: trava agn:<id> em processed_messages.
 // Deploy: supabase functions deploy agenda-reminders --no-verify-jwt --project-ref hiwrscxyclsovfbnzmwn
 
@@ -64,7 +64,7 @@ serve(async (req) => {
   const now = Date.now()
   const brt = new Date(now - BRT_OFFSET)
   const minutesOfDay = brt.getUTCHours() * 60 + brt.getUTCMinutes()
-  if (minutesOfDay >= 22 * 60 || minutesOfDay < 6 * 60 + 30) {
+  if (minutesOfDay >= 22 * 60 || minutesOfDay < 6 * 60) {
     return new Response(JSON.stringify({ ok: true, quiet: true }), { headers: { 'Content-Type': 'application/json' } })
   }
 
