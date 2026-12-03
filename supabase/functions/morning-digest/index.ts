@@ -146,7 +146,26 @@ serve(async (req) => {
         .filter((c) => c.overdue)
         .sort((a, b) => b.daysSince - a.daysSince)
 
-      if ((freshAll ?? []).length === 0 && due.length === 0) continue
+      // ── Agenda de hoje (itens pessoais e compromissos), em ordem de horario ──────────────
+      const dayStart = Date.parse(`${today}T00:00:00-03:00`)
+      const { data: agendaRows } = await supabase
+        .from('agenda_items')
+        .select('title, event_at, all_day, contact_id')
+        .eq('user_id', userId)
+        .gte('event_at', new Date(dayStart).toISOString())
+        .lt('event_at', new Date(dayStart + DAY).toISOString())
+        .order('event_at', { ascending: true })
+      const agendaToday = [...(agendaRows ?? [])].sort((a: any, b: any) =>
+        (a.all_day === b.all_day ? Date.parse(a.event_at) - Date.parse(b.event_at) : a.all_day ? -1 : 1))
+
+      const agendaNames: Record<string, string> = {}
+      const agendaCids = [...new Set(agendaToday.map((x: any) => x.contact_id).filter(Boolean))]
+      if (agendaCids.length > 0) {
+        const { data: cn } = await supabase.from('contacts').select('id, name').in('id', agendaCids)
+        for (const c of cn ?? []) agendaNames[c.id] = c.name
+      }
+
+      if ((freshAll ?? []).length === 0 && due.length === 0 && agendaToday.length === 0) continue
 
       // Uma trava por usuario por dia: nunca manda duas mensagens na mesma manha
       const digestKey = `digest:${userId}:${today}`
@@ -163,7 +182,7 @@ serve(async (req) => {
       const dueShown = dueAll.slice(0, MAX_DUE)
       const dueExtra = dueAll.length - dueShown.length
 
-      if (claimedFresh.length === 0 && dueShown.length === 0) {
+      if (claimedFresh.length === 0 && dueShown.length === 0 && agendaToday.length === 0) {
         await supabase.from('processed_messages').delete().eq('msg_key', digestKey)
         skipped++
         continue
@@ -184,6 +203,16 @@ serve(async (req) => {
           `"me lembra do ${e1} em 3 dias"\n` +
           `"me ajuda a escrever pra ${e2}"`
         )
+      }
+
+      if (agendaToday.length > 0) {
+        const hh = (iso: string) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })
+          .replace(':', 'h').replace(/h00$/, 'h')
+        const aLines = agendaToday.map((a: any) => {
+          const cn = a.contact_id && agendaNames[a.contact_id] ? ` (${agendaNames[a.contact_id]})` : ''
+          return `• ${a.all_day ? 'Sem hora marcada' : hh(a.event_at)}: ${a.title}${cn}`
+        })
+        dueParts.push(`📅 *Hoje na sua agenda:*\n${aLines.join('\n')}`)
       }
 
       if (dueShown.length > 0) {

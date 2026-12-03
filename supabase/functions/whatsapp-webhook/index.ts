@@ -890,7 +890,7 @@ serve(async (req) => {
       const aviso = notifyAt
         ? `⏰ Te aviso às ${fmt(notifyAt, { hour: '2-digit', minute: '2-digit' }).replace(':', 'h').replace(/h00$/, 'h')}`
         : (full ? '⏰ É daqui a pouco, então não vou te avisar antes.' : '⏰ Te lembro na manhã do dia, junto com o resumo das 7h30.')
-      return [`📌 *Anotado na sua agenda*`, title, `🗓 ${dia}${full ? ` às ${hora}` : ''}`, aviso, ...(full ? ['Se o horário estiver errado, me diga o certo.'] : [])].join('\n')
+      return [`📌 *Anotado na sua agenda*`, title, `🗓 ${dia}${full ? ` às ${hora}` : ''}`, aviso, ...(full ? ['Se o horário estiver errado, me diga o correto.'] : [])].join('\n')
     }
 
     // "me ajuda a escrever pro Fulano": rascunho de mensagem com base no historico do contato
