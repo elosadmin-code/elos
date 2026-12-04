@@ -30,6 +30,18 @@
     {
       "source": "/useelos",
       "destination": "/useelos/index.html"
+    },
+    {
+      "source": "/teste",
+      "destination": "/useelos/index.html"
+    },
+    {
+      "source": "/trial",
+      "destination": "/useelos/index.html"
+    },
+    {
+      "source": "/mvp",
+      "destination": "/useelos/index.html"
     }
   ]
 }
