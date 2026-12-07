@@ -97,6 +97,9 @@ serve(async (req) => {
       console.warn('[ELOS] Token inválido rejeitado')
       return new Response('Unauthorized', { status: 401 })
     }
+  } else {
+    // Observacao: ZAPI_CLIENT_TOKEN nao esta configurado. Registra so SE o cabecalho chega (booleano), para decidir o bloqueio com dados.
+    console.warn('[ELOS] AUTH_OBS token_env=vazio header_presente=' + String(!!req.headers.get('client-token')))
   }
 
   try {
@@ -385,6 +388,23 @@ serve(async (req) => {
         return ok({ skipped: 'invite_required', phone: senderPhone })
       }
 
+      // teto de convites: por dia e no total (ajustavel por variavel de ambiente)
+      {
+        const capDay = Number(Deno.env.get('INVITE_DAILY_CAP') || 15)
+        const capTotal = Number(Deno.env.get('INVITE_MAX_TOTAL') || 60)
+        const since24 = new Date(Date.now() - 24 * 3600000).toISOString()
+        const { count: c24 } = await supabase.from('profiles').select('id', { count: 'exact', head: true }).gte('created_at', since24)
+        const { count: cAll } = await supabase.from('profiles').select('id', { count: 'exact', head: true })
+        if ((c24 ?? 0) >= capDay || (cAll ?? 0) >= capTotal) {
+          console.warn('[ELOS] ===TETO_CONVITES===', c24, cAll)
+          const day2 = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10)
+          if (await claimMessage(`cap:${fullPhone}:${day2}`)) {
+            await sendOmniTo('Oi! Aqui é o Elos. As vagas deste convite estão preenchidas por agora. Assim que abrir mais, eu te aviso.')
+          }
+          return ok({ skipped: 'invite_cap' })
+        }
+      }
+
       // trava contra criacao dupla (reenvio ou duas mensagens ao mesmo tempo)
       if (!(await claimMessage(`signup:${fullPhone}`))) {
         return ok({ skipped: 'signup_in_progress', phone: senderPhone })
@@ -429,6 +449,28 @@ serve(async (req) => {
     }
 
     const userId = profile.id
+    // Registro de gasto por chamada de IA (tokens) e freio diario por usuario e global
+    const logUsage = async (fn: string, model: string, usage: any): Promise<void> => {
+      try {
+        await supabase.from('llm_usage').insert({
+          user_id: userId, fn, model,
+          input_tokens: Number(usage?.input_tokens ?? 0) || 0,
+          output_tokens: Number(usage?.output_tokens ?? 0) || 0,
+        })
+      } catch (_e) { /* registro nunca derruba o atendimento */ }
+    }
+    const llmOverLimit = async (): Promise<'ok' | 'user' | 'global'> => {
+      try {
+        const dayStart = new Date(`${new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10)}T00:00:00-03:00`).toISOString()
+        const userMax = Number(Deno.env.get('LLM_DAILY_USER_LIMIT') || 150)
+        const globalMax = Number(Deno.env.get('LLM_DAILY_GLOBAL_LIMIT') || 3000)
+        const { count: uc } = await supabase.from('llm_usage').select('id', { count: 'exact', head: true }).eq('user_id', userId).gte('created_at', dayStart)
+        if ((uc ?? 0) >= userMax) return 'user'
+        const { count: gc } = await supabase.from('llm_usage').select('id', { count: 'exact', head: true }).gte('created_at', dayStart)
+        if ((gc ?? 0) >= globalMax) return 'global'
+      } catch (_e) { /* se a checagem falhar, atende normalmente */ }
+      return 'ok'
+    }
     const senderName = body.sender?.name || body.sender?.pushName || senderPhone
     console.log(`[ELOS] ===PERFIL_OK=== userId: ${userId}`)
 
@@ -689,6 +731,19 @@ serve(async (req) => {
     let parsed: any = { action: 'ignore' }
     let actionList: any[] = []
     if (!pickAct) {
+    {
+      const gate = await llmOverLimit()
+      if (gate !== 'ok') {
+        console.warn('[ELOS] ===FREIO_ATIVO===', gate)
+        const dayKey = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10)
+        if (await claimMessage(`limit:${userId}:${dayKey}`)) {
+          await replyToUser(gate === 'user'
+            ? 'Hoje você chegou ao limite de mensagens que o Elos atende por dia. Amanhã eu volto normal.'
+            : 'O Elos está com muita procura agora. Tenta de novo mais tarde.')
+        }
+        return ok({ skipped: 'rate_limit', scope: gate })
+      }
+    }
     const claudeRes = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
@@ -706,6 +761,7 @@ serve(async (req) => {
 
     console.log('[ELOS] ===CLAUDE_STATUS===', claudeRes.status)
     const claudeData = await claudeRes.json()
+    await logUsage('interpret', 'claude-haiku-5-5', claudeData?.usage)
     console.log('[ELOS] ===CLAUDE_FULL===', JSON.stringify(claudeData).slice(0, 1500))
 
     if (!claudeRes.ok) {
@@ -1019,6 +1075,7 @@ serve(async (req) => {
           }),
         })
         const dd = await dr.json()
+        await logUsage('draft', 'claude-sonnet-5-5', dd?.usage)
         const draft = String(dd?.content?.find((c: any) => c.type === 'text')?.text ?? '').trim()
         if (!dr.ok || !draft) {
           console.error('[ELOS] ===ERRO_RASCUNHO===', dr.status, JSON.stringify(dd).slice(0, 300))
@@ -1202,6 +1259,7 @@ serve(async (req) => {
         if (!res.ok) { console.error('[ELOS] ===ASK_HTTP===', res.status, (await res.text()).slice(0, 300)); res = await callAsk() }
         if (!res.ok) { console.error('[ELOS] ===ASK_HTTP_2===', res.status); return fallback }
         const j = await res.json()
+        await logUsage('ask', 'claude-haiku-5-5', j?.usage)
         const txt = String(j?.content?.find((c: any) => c.type === 'text')?.text ?? '').trim()
         return txt ? txt.slice(0, 3500) : fallback
       } catch (e) {
