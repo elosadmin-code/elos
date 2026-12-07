@@ -32,6 +32,17 @@ async function claim(key: string): Promise<boolean> {
   return false // na duvida, nao envia (melhor perder um envio do que duplicar)
 }
 
+// Numero do proprio Elos: nunca recebe aviso (evita o Elos conversar sozinho)
+const ELOS_LINE = Deno.env.get('ELOS_NUMBER') || '5511910988988'
+function lineKey(p: string): string {
+  const d = String(p ?? '').split('@')[0].replace(/\D/g, '').replace(/^55/, '')
+  return d.length >= 10 ? d.slice(0, 2) + d.slice(-8) : d
+}
+function isElosLine(p: string): boolean {
+  const k = lineKey(p)
+  return k.length >= 10 && k === lineKey(ELOS_LINE)
+}
+
 // Envio pela API Omni da Z-API (mesmo caminho do whatsapp-webhook)
 async function sendWhatsApp(phone: string, message: string): Promise<boolean> {
   const channelId = Deno.env.get('ZAPI_INSTANCE_ID') || ''
@@ -42,6 +53,7 @@ async function sendWhatsApp(phone: string, message: string): Promise<boolean> {
   }
   const recipient = phone.replace(/\D/g, '')
   const identifier = recipient.startsWith('55') ? recipient : `55${recipient}`
+  if (isElosLine(identifier)) { console.warn('[ELOS-DIGEST] destino e o proprio Elos, nao envio'); return false }
   try {
     const res = await fetch(`https://api.omni.z-api.io/v1/channels/${channelId}/messages`, {
       method: 'POST',
@@ -114,7 +126,7 @@ serve(async (req) => {
     for (const profile of profiles ?? []) {
       const userId = profile.id as string
       const phone = profile.whatsapp_number as string
-      if (!phone) continue
+      if (!phone || isElosLine(phone)) continue
 
       // ── Quem foi cadastrado nas ultimas 24 horas ─────────────────────────────────────────
       const { data: freshAll } = await supabase

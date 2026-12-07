@@ -22,12 +22,24 @@ async function claim(key: string): Promise<boolean> {
   return false
 }
 
+// Numero do proprio Elos: nunca recebe aviso (evita o Elos conversar sozinho)
+const ELOS_LINE = Deno.env.get('ELOS_NUMBER') || '5511910988988'
+function lineKey(p: string): string {
+  const d = String(p ?? '').split('@')[0].replace(/\D/g, '').replace(/^55/, '')
+  return d.length >= 10 ? d.slice(0, 2) + d.slice(-8) : d
+}
+function isElosLine(p: string): boolean {
+  const k = lineKey(p)
+  return k.length >= 10 && k === lineKey(ELOS_LINE)
+}
+
 async function sendWhatsApp(phone: string, message: string): Promise<boolean> {
   const channelId = Deno.env.get('ZAPI_INSTANCE_ID') || ''
   const secret = Deno.env.get('ZAPI_SECRET_KEY') || ''
   if (!channelId || !secret) return false
   const recipient = phone.replace(/\D/g, '')
   const identifier = recipient.startsWith('55') ? recipient : `55${recipient}`
+  if (isElosLine(identifier)) { console.warn('[ELOS-AGENDA] destino e o proprio Elos, nao envio'); return false }
   try {
     const res = await fetch(`https://api.omni.z-api.io/v1/channels/${channelId}/messages`, {
       method: 'POST',
@@ -84,7 +96,7 @@ serve(async (req) => {
     for (const it of items ?? []) {
       if (!(await claim(`agn:${it.id}`))) continue
       const { data: prof } = await supabase.from('profiles').select('whatsapp_number').eq('id', it.user_id).maybeSingle()
-      if (!prof?.whatsapp_number) continue
+      if (!prof?.whatsapp_number || isElosLine(prof.whatsapp_number)) continue
 
       const mins = Math.max(1, Math.round((Date.parse(it.event_at) - now) / 60000))
       const quando = mins >= 90 ? `daqui a ${Math.round(mins / 60)}h` : mins >= 60 ? 'daqui a 1h' : `daqui a ${mins} min`

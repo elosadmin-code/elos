@@ -45,6 +45,19 @@ function cleanPhone(phone: string): string {
   return (phone ?? '').split('@')[0].replace(/\D/g, '')
 }
 
+// Numero do proprio Elos (a linha conectada na Z-API). Nunca e usuario e nunca recebe resposta.
+const ELOS_LINE = Deno.env.get('ELOS_NUMBER') || '5511910988988'
+// Chave de comparacao de linha: DDD + ultimos 8 digitos (ignora o 55 e o nono digito)
+function lineKey(p: string): string {
+  const d = String(p ?? '').split('@')[0].replace(/\D/g, '').replace(/^55/, '')
+  return d.length >= 10 ? d.slice(0, 2) + d.slice(-8) : d
+}
+function isElosLine(p: string, extra: string[] = []): boolean {
+  const k = lineKey(p)
+  if (k.length < 10) return false
+  return [ELOS_LINE, ...extra].some((x) => lineKey(x) === k)
+}
+
 async function readBody(req: Request): Promise<any> {
   const bodyBuffer = await req.arrayBuffer()
   const bytes = new Uint8Array(bodyBuffer)
@@ -128,12 +141,38 @@ serve(async (req) => {
       return ok({ skipped: 'outgoing_message' })
     }
 
+    // Eco: a Z-API devolve ao webhook as mensagens que o proprio Elos acabou de enviar (from_me = true).
+    // Sem este filtro o eco entrava como se fosse um usuario e o Elos respondia a si mesmo, em ciclo.
+    {
+      const flag = (v: any) => v === true || v === 'true'
+      const echo = flag(body.metadata?.from_me) || flag(raw.metadata?.from_me)
+        || (Array.isArray(body.contents) && body.contents.some((c: any) => flag(c?.external_information?.from_me)))
+        || (Array.isArray(body.attachments) && body.attachments.some((a: any) => flag(a?.external_information?.from_me)))
+      if (echo) {
+        console.log('[ELOS] Pulando: eco de mensagem enviada pelo proprio Elos (from_me)')
+        return ok({ skipped: 'echo_from_me' })
+      }
+    }
+
     if (!body.sender?.identifier) {
       console.log('[ELOS] Pulando: sem sender.identifier (mensagem da empresa ou sistema)')
       return ok({ skipped: 'no_sender' })
     }
 
     const senderPhone = cleanPhone(body.sender.identifier)
+
+    // Segunda camada: remetente igual a linha do Elos (variavel ELOS_NUMBER ou connected_phone do proprio evento)
+    {
+      const connected: string[] = []
+      for (const c of [...(Array.isArray(body.contents) ? body.contents : []), ...(Array.isArray(body.attachments) ? body.attachments : [])]) {
+        const cp = c?.external_information?.connected_phone
+        if (cp) connected.push(String(cp))
+      }
+      if (isElosLine(senderPhone, connected)) {
+        console.log('[ELOS] Pulando: remetente e o proprio numero do Elos')
+        return ok({ skipped: 'own_number' })
+      }
+    }
 
     // Trava de reenvio velho: a Z-API as vezes reentrega mensagens horas depois, com id diferente,
     // mas mantendo a hora original em metadata.moment. Mensagem com mais de 15 min e descartada.
@@ -325,6 +364,7 @@ serve(async (req) => {
       const sendOmniTo = async (text: string): Promise<boolean> => {
         const secret = Deno.env.get('ZAPI_SECRET_KEY') || ''
         if (!channelId || !secret) return false
+        if (isElosLine(fullPhone)) { console.warn('[ELOS] destino e o proprio Elos, nao envio'); return false }
         try {
           const r = await fetch(`https://api.omni.z-api.io/v1/channels/${channelId}/messages`, {
             method: 'POST',
@@ -453,6 +493,7 @@ serve(async (req) => {
       const secret = Deno.env.get('ZAPI_SECRET_KEY') || ''
       if (!channelId || !secret) return false
       const to = senderPhone.startsWith('55') ? senderPhone : `55${senderPhone}`
+      if (isElosLine(to)) { console.warn('[ELOS] destino e o proprio Elos, nao envio'); return false }
       try {
         const r = await fetch(`https://api.omni.z-api.io/v1/channels/${channelId}/messages`, {
           method: 'POST',
