@@ -46,6 +46,7 @@ function cleanPhone(phone: string): string {
 }
 
 // Numero do proprio Elos (a linha conectada na Z-API). Nunca e usuario e nunca recebe resposta.
+const NAG_RESET = { nag_count: 0, last_nag_on: null as string | null, paused_until: null as string | null, nag_cycle: 0 }
 const ELOS_LINE = Deno.env.get('ELOS_NUMBER') || '5511910988988'
 // Chave de comparacao de linha: DDD + ultimos 8 digitos (ignora o 55 e o nono digito)
 function lineKey(p: string): string {
@@ -566,6 +567,48 @@ serve(async (req) => {
       }
     }
 
+    // ── Resposta a "Quando retomamos com X?" (1=3 dias, 2=7, 3=30, 4=outro, ou "12 dias") ──
+    {
+      const sinceN = new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString()
+      const { data: nx } = await supabase.from('processed_messages').select('msg_key')
+        .like('msg_key', `nxt:${userId}:%`).gte('created_at', sinceN).order('created_at', { ascending: false }).limit(1)
+      if (nx && nx.length > 0) {
+        const parts = String(nx[0].msg_key).split(':')
+        const cid = parts[2]
+        const asked = parts[3] === 'ask'
+        const t = messageText.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
+        let days: number | null = null
+        let wantsOther = false
+        let m: RegExpMatchArray | null
+        if (!asked && t === '1') days = 3
+        else if (!asked && t === '2') days = 7
+        else if (!asked && t === '3') days = 30
+        else if (!asked && t === '4') wantsOther = true
+        else if ((m = t.match(/^(?:em |daqui a |daqui )?(\d{1,3})(?: dias?| d)?$/))) days = Number(m[1])
+        else if ((m = t.match(/^(?:em |daqui a |daqui )?(\d{1,2}) (semanas?|meses|mes)$/))) days = Number(m[1]) * (m[2].startsWith('s') ? 7 : 30)
+        if (wantsOther) {
+          await supabase.from('processed_messages').delete().like('msg_key', `nxt:${userId}:%`)
+          await supabase.from('processed_messages').insert({ msg_key: `nxt:${userId}:${cid}:ask` })
+          await replyToUser('Em quantos dias? Pode escrever só o número, por exemplo: 12')
+          return ok({ action: 'next_window', ask: true })
+        }
+        if (days !== null && days >= 1 && days <= 365) {
+          await supabase.from('processed_messages').delete().like('msg_key', `nxt:${userId}:%`)
+          const { data: cc } = await supabase.from('contacts').select('name').eq('id', cid).eq('user_id', userId).maybeSingle()
+          const { data: cd } = await supabase.from('cadences').select('id').eq('contact_id', cid).eq('user_id', userId).limit(1)
+          const remindAt = new Date(Date.now() + days * 86400000).toISOString()
+          if (cc) {
+            if (cd && cd.length > 0) await supabase.from('cadences').update({ remind_at: remindAt, ...NAG_RESET }).eq('id', cd[0].id)
+            else await supabase.from('cadences').insert({ contact_id: cid, user_id: userId, interval_days: 30, last_contacted_at: new Date().toISOString(), remind_at: remindAt, ...NAG_RESET })
+            await replyToUser(`⏰ *Combinado*\n${cc.name}\nTe lembro em ${days} ${days === 1 ? 'dia' : 'dias'}.`)
+            return ok({ action: 'next_window', days })
+          }
+        }
+        // qualquer outro texto: limpa a pergunta pendente e segue o fluxo normal
+        await supabase.from('processed_messages').delete().like('msg_key', `nxt:${userId}:%`)
+      }
+    }
+
     // ── Escolha entre contatos homonimos ("tenho 3 Felipe aqui, qual deles?") ──
     // O pedido original fica guardado 10 min em processed_messages (chave pick:<usuario>:<base64>).
     // A resposta pode ser o numero da lista ou um trecho do nome, cargo ou empresa.
@@ -641,7 +684,7 @@ serve(async (req) => {
     // Monta o conteúdo da mensagem (áudio já foi transcrito para messageText via Groq Whisper)
     const nowBr = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     const todayIso = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10)
-    const userContent = `Agora (Brasília): ${nowBr} (data ${todayIso}).\nMensagem de ${senderName}:\n"${messageText}"\n\n${lastCtx}\n${recentCtx}\n${convCtx}\n\nResponda só com JSON no formato {"actions":[...]} contendo UMA ou MAIS ações, na ordem em que o usuário pediu (máximo 20). Tipos de ação:\n\n1) ALTERAR cadastro de um contato já existente (nome, cargo ou empresa). Também vale quando o usuário apenas INFORMA um fato que muda o cadastro, como "o Augusto também é fundador da Global Logistics" ou "a Ana agora trabalha na X". Isso NÃO é anotação:\n{"action":"update_contact","target_name":"nome do contato EXATAMENTE como o usuário escreveu (se escreveu só o primeiro nome, devolva só o primeiro nome)","changes":[{"field":"name|role|company","op":"set|add|remove|clear","value":"texto ou null"}]}\nOperações: set = trocar o valor atual por outro (ex: agora trabalha na X, corrigir nome); add = ACRESCENTAR mantendo o que já existe (ex: TAMBÉM é diretor de outra empresa); remove = tirar só aquele item (ex: saiu da empresa X); clear = apagar o campo inteiro. Para name use somente set. Uma ação pode ter várias mudanças. Escreva sempre o cargo em português (Founder vira Fundador, Director vira Diretor), com inicial maiúscula, e mantenha siglas como CEO e CFO.\n\n2) APAGAR, EXCLUIR ou REMOVER um contato inteiro:\n{"action":"delete_contact","target_name":"nome do contato"}\n\n3) ANOTAÇÃO sobre uma pessoa (reunião, ligação, encontro, próximo passo):\n{"action":"note","contact_name":"nome completo","contact_phone":"telefone ou null","contact_role":"cargo ou null","contact_company":"empresa ou null","note":"resumo curto e direto do contexto e do próximo passo, SEM citar o nome do remetente e SEM repetir o nome do contato (ex: 'Retomar o assunto do encantamento amanhã às 10h')","cadence_days":numero_ou_null,"next_step":"o próximo passo em NO MÁXIMO 60 caracteres, começando por substantivo ou verbo de ação, sem o nome da pessoa (ex: 'Reunião de planejamento 2027', 'Retomar na sexta', 'Enviar proposta'); null se não houver"}\n\n4) LEMBRETE: o usuário pede para ser lembrado de retomar com alguém em um prazo (ex: "me lembra do Felipe em 3 dias", "daqui a uma semana", "todo mês"):\n{"action":"remind","target_name":"nome do contato","days":numero_de_dias}\nConverta o prazo em dias (semana=7, quinzena=15, mês=30). Para lembrete use remind e NÃO note.\n\n5) RASCUNHO: o usuário pede ajuda para escrever uma mensagem para alguém:\n{"action":"draft","target_name":"nome do contato","purpose":"objetivo da mensagem se o usuário disser, senão null"}\n\n6) PERGUNTA: o usuário faz uma pergunta em vez de pedir uma ação (ex: \"apagou o Plinio?\", \"o que eu anotei do Wander?\", \"quais lembretes tenho?\", \"como funciona?\"):\n{\"action\":\"ask\"}\nPergunta no passado ou com interrogação NUNCA é pedido de apagar, ajustar ou anotar: use ask.\n\n7) COMPROMISSO OU TAREFA PESSOAL com dia e/ou hora (o usuário fala de si mesmo em primeira pessoa: \"preciso ir no poupa-tempo amanhã às 13h30\", \"levar meu filho na festa quinta às 19h40\", \"tenho dentista sexta 9h\", \"reunião com o Márcio hoje às 14h30\"):\n{\"action\":\"agenda\",\"title\":\"o compromisso em poucas palavras, sem data e sem hora (ex: 'Poupa-tempo', 'Levar o filho na festa', 'Reunião com o Márcio')\",\"when\":\"YYYY-MM-DDTHH:MM com o horário de Brasília, ou YYYY-MM-DD se não houver hora, ou null se não houver data\",\"contact_name\":\"nome da pessoa SE o compromisso é um encontro com alguém, senão null\"}\nUse a linha \"Agora (Brasília)\" para converter amanhã, sexta, daqui a 2 horas etc. em data exata. REGRA DE ALTERNATIVAS: se o usuário citar várias datas possíveis ou alternativas para o MESMO compromisso, gere UMA só ação agenda, com a primeira data citada. REGRA DA HORA SEM PERÍODO: se o usuário não disser manhã, tarde, noite ou madrugada, horas de 1 a 6 são da TARDE (\"uma e meia\" = 13:30), de 7 a 11 são da MANHÃ, 12 é meio-dia; só use madrugada se ele disser. \"1h30 da tarde\" = 13:30. Compromisso pessoal NÃO é note e NÃO cria contato: o Elos guarda como item de agenda e avisa 1 hora antes. Só inclua contact_name quando o compromisso é um encontro com uma pessoa; nesse caso gere TAMBÉM a note dessa pessoa se houver contexto novo.\n\nRegra de quem vira contato: só vira contato (note) quem o usuário vai procurar, encontrou ou com quem falou. Antes de responder, para cada note pergunte-se: o usuário vai conversar com essa pessoa ou ela é só o assunto? Se é só o assunto, REMOVA a ação. Exemplo: \"Registrei a Manuela, vendedora, preciso falar do interesse da compradora Juliana\" gera UMA note (Manuela, com a Juliana citada no texto da anotação) e NENHUMA ação para a Juliana; \"Cadastrei o Pedro pra falar do caso do Marcos\" gera uma note só, do Pedro. Pessoas citadas apenas como ASSUNTO (ex: \"sobre o Encantamento do Guto Galamba\", \"a respeito do Plinio\") NÃO ganham ação própria: mencione-as dentro do texto da note do contato que será procurado.\n\nRegra da pista: em QUALQUER ação com target_name (update_contact, delete_contact, remind, draft), se o usuário citar empresa ou cargo para identificar a pessoa (ex: \"o Augusto da Global Freight\", \"o Augusto da JHSF\"), acrescente o campo \"target_hint\":\"empresa ou cargo citado\" (senão omita). Não confunda com uma mudança de cadastro: \"o Augusto agora trabalha na X\" NÃO é pista.\n\nRegra do nome: em target_name copie SEMPRE o nome exatamente como o usuário escreveu, sem completar com sobrenome, empresa ou com o nome do último contato registrado. Só use o último contato registrado quando o usuário disser 'último', 'esse', 'este', 'ele' ou 'ela' sem citar nome.\n\nRegras: se a mensagem só muda dados do cadastro, use apenas update_contact (sem note). Só inclua note junto se houver contexto além do dado cadastral. Se a mensagem tiver dois pedidos (ex: apagar um contato E ajustar outro), devolva as duas ações. REGRA DE VÁRIOS PEDIDOS: cada pessoa e cada pedido vira UMA ação separada, na ordem em que aparecem; nunca junte duas pessoas na mesma ação. Se o usuário citar várias pessoas (por exemplo uma lista de nomes), crie uma ação note para cada uma, mas SOMENTE quando a mensagem é uma lista de nomes sem nenhum outro contexto (só então use a anotação \"Cadastrado via WhatsApp\"; em qualquer outro caso NÃO use essa frase). Se a frase informa cargo ou empresa de alguém que já existe (ex: \"o Augusto Palermo é fundador da Global Freight\", \"a Ana agora trabalha na X\", \"tira a empresa Y do Augusto\"), é update_contact e NUNCA note. Dois lembretes para pessoas diferentes são dois remind. Quando o usuário disser que já falou ou contatou alguém, registre uma note \"Contato realizado\" para essa pessoa. Quando disser 'os dois', 'as duas', 'todos' ou 'esses' referindo-se aos contatos recentes listados acima, gere uma ação para cada contato listado, copiando o nome exatamente como está na lista. REGRA DA NOTA AO CONFIRMAR UM PLANO: quando o usuário confirma algo que o Elos propôs (ex: colocar a cadência em tal dia), a note descreve só o que o usuário disse agora (ex: 'Contato realizado'); NUNCA copie o texto de anotações antigas do cadastro. REGRA DA CONVERSA ANTERIOR: se existir o bloco CONVERSA IMEDIATAMENTE ANTERIOR, mensagens curtas ou sem nome (\"pode apagar\", \"apaga\", \"sim, remove\", \"isso\", \"e o outro?\", \"me lembra disso em 3 dias\") se referem à pessoa de quem o Elos acabou de falar. Exemplo: o Elos disse \"Não apaguei o Plinio Reis... Se quiser que eu remova, é só pedir\" e o usuário responde \"pode apagar\" => {\"action\":\"delete_contact\",\"target_name\":\"Plinio Reis\"}. Use o nome completo que aparece na fala do Elos. Se a mensagem for uma nova pergunta, use ask. Se não houver nenhuma pessoa nem compromisso mencionado, responda {"actions":[{"action":"ignore"}]}.`
+    const userContent = `Agora (Brasília): ${nowBr} (data ${todayIso}).\nMensagem de ${senderName}:\n"${messageText}"\n\n${lastCtx}\n${recentCtx}\n${convCtx}\n\nResponda só com JSON no formato {"actions":[...]} contendo UMA ou MAIS ações, na ordem em que o usuário pediu (máximo 20). Tipos de ação:\n\n1) ALTERAR cadastro de um contato já existente (nome, cargo ou empresa). Também vale quando o usuário apenas INFORMA um fato que muda o cadastro, como "o Augusto também é fundador da Global Logistics" ou "a Ana agora trabalha na X". Isso NÃO é anotação:\n{"action":"update_contact","target_name":"nome do contato EXATAMENTE como o usuário escreveu (se escreveu só o primeiro nome, devolva só o primeiro nome)","changes":[{"field":"name|role|company","op":"set|add|remove|clear","value":"texto ou null"}]}\nOperações: set = trocar o valor atual por outro (ex: agora trabalha na X, corrigir nome); add = ACRESCENTAR mantendo o que já existe (ex: TAMBÉM é diretor de outra empresa); remove = tirar só aquele item (ex: saiu da empresa X); clear = apagar o campo inteiro. Para name use somente set. Uma ação pode ter várias mudanças. Escreva sempre o cargo em português (Founder vira Fundador, Director vira Diretor), com inicial maiúscula, e mantenha siglas como CEO e CFO.\n\n2) APAGAR, EXCLUIR ou REMOVER um contato inteiro:\n{"action":"delete_contact","target_name":"nome do contato"}\n\n3) ANOTAÇÃO sobre uma pessoa (reunião, ligação, encontro, próximo passo):\n{"action":"note","contact_name":"nome completo","contact_phone":"telefone ou null","contact_role":"cargo ou null","contact_company":"empresa ou null","note":"resumo curto e direto do contexto e do próximo passo, SEM citar o nome do remetente e SEM repetir o nome do contato (ex: 'Retomar o assunto do encantamento amanhã às 10h')","cadence_days":numero_ou_null,"next_step":"o próximo passo em NO MÁXIMO 60 caracteres, começando por substantivo ou verbo de ação, sem o nome da pessoa (ex: 'Reunião de planejamento 2027', 'Retomar na sexta', 'Enviar proposta'); null se não houver"}\n\n4) LEMBRETE: o usuário pede para ser lembrado de retomar com alguém em um prazo (ex: "me lembra do Felipe em 3 dias", "daqui a uma semana", "todo mês"):\n{"action":"remind","target_name":"nome do contato","days":numero_de_dias}\nConverta o prazo em dias (semana=7, quinzena=15, mês=30). Para lembrete use remind e NÃO note.\n\n5) RASCUNHO: o usuário pede ajuda para escrever uma mensagem para alguém:\n{"action":"draft","target_name":"nome do contato","purpose":"objetivo da mensagem se o usuário disser, senão null"}\n\n6) PERGUNTA: o usuário faz uma pergunta em vez de pedir uma ação (ex: \"apagou o Plinio?\", \"o que eu anotei do Wander?\", \"quais lembretes tenho?\", \"como funciona?\"):\n{\"action\":\"ask\"}\nPergunta no passado ou com interrogação NUNCA é pedido de apagar, ajustar ou anotar: use ask.\n\n7) COMPROMISSO OU TAREFA PESSOAL com dia e/ou hora (o usuário fala de si mesmo em primeira pessoa: \"preciso ir no poupa-tempo amanhã às 13h30\", \"levar meu filho na festa quinta às 19h40\", \"tenho dentista sexta 9h\", \"reunião com o Márcio hoje às 14h30\"):\n{\"action\":\"agenda\",\"title\":\"o compromisso em poucas palavras, sem data e sem hora (ex: 'Poupa-tempo', 'Levar o filho na festa', 'Reunião com o Márcio')\",\"when\":\"YYYY-MM-DDTHH:MM com o horário de Brasília, ou YYYY-MM-DD se não houver hora, ou null se não houver data\",\"contact_name\":\"nome da pessoa SE o compromisso é um encontro com alguém, senão null\"}\nUse a linha \"Agora (Brasília)\" para converter amanhã, sexta, daqui a 2 horas etc. em data exata. REGRA DE ALTERNATIVAS: se o usuário citar várias datas possíveis ou alternativas para o MESMO compromisso, gere UMA só ação agenda, com a primeira data citada. REGRA DA HORA SEM PERÍODO: se o usuário não disser manhã, tarde, noite ou madrugada, horas de 1 a 6 são da TARDE (\"uma e meia\" = 13:30), de 7 a 11 são da MANHÃ, 12 é meio-dia; só use madrugada se ele disser. \"1h30 da tarde\" = 13:30. Compromisso pessoal NÃO é note e NÃO cria contato: o Elos guarda como item de agenda e avisa 1 hora antes. Só inclua contact_name quando o compromisso é um encontro com uma pessoa; nesse caso gere TAMBÉM a note dessa pessoa se houver contexto novo.\n\nRegra de quem vira contato: só vira contato (note) quem o usuário vai procurar, encontrou ou com quem falou. Antes de responder, para cada note pergunte-se: o usuário vai conversar com essa pessoa ou ela é só o assunto? Se é só o assunto, REMOVA a ação. Exemplo: \"Registrei a Manuela, vendedora, preciso falar do interesse da compradora Juliana\" gera UMA note (Manuela, com a Juliana citada no texto da anotação) e NENHUMA ação para a Juliana; \"Cadastrei o Pedro pra falar do caso do Marcos\" gera uma note só, do Pedro. Pessoas citadas apenas como ASSUNTO (ex: \"sobre o Encantamento do Guto Galamba\", \"a respeito do Plinio\") NÃO ganham ação própria: mencione-as dentro do texto da note do contato que será procurado.\n\nRegra da pista: em QUALQUER ação com target_name (update_contact, delete_contact, remind, draft), se o usuário citar empresa ou cargo para identificar a pessoa (ex: \"o Augusto da Global Freight\", \"o Augusto da JHSF\"), acrescente o campo \"target_hint\":\"empresa ou cargo citado\" (senão omita). Não confunda com uma mudança de cadastro: \"o Augusto agora trabalha na X\" NÃO é pista.\n\nREGRA DAS DATAS NO TEXTO: em note e next_step escreva datas absolutas (dd/mm), nunca hoje, amanhã, ontem, dias da semana ou semana que vem, porque o texto fica guardado e é lido dias depois. Ex: 'Retomar em 12/12' e não 'Retomar na sexta'.\n\nRegra do nome: em target_name copie SEMPRE o nome exatamente como o usuário escreveu, sem completar com sobrenome, empresa ou com o nome do último contato registrado. Só use o último contato registrado quando o usuário disser 'último', 'esse', 'este', 'ele' ou 'ela' sem citar nome.\n\nRegras: se a mensagem só muda dados do cadastro, use apenas update_contact (sem note). Só inclua note junto se houver contexto além do dado cadastral. Se a mensagem tiver dois pedidos (ex: apagar um contato E ajustar outro), devolva as duas ações. REGRA DE VÁRIOS PEDIDOS: cada pessoa e cada pedido vira UMA ação separada, na ordem em que aparecem; nunca junte duas pessoas na mesma ação. Se o usuário citar várias pessoas (por exemplo uma lista de nomes), crie uma ação note para cada uma, mas SOMENTE quando a mensagem é uma lista de nomes sem nenhum outro contexto (só então use a anotação \"Cadastrado via WhatsApp\"; em qualquer outro caso NÃO use essa frase). Se a frase informa cargo ou empresa de alguém que já existe (ex: \"o Augusto Palermo é fundador da Global Freight\", \"a Ana agora trabalha na X\", \"tira a empresa Y do Augusto\"), é update_contact e NUNCA note. Dois lembretes para pessoas diferentes são dois remind. Quando o usuário disser que já falou ou contatou alguém, registre uma note \"Contato realizado\" para essa pessoa. Quando disser 'os dois', 'as duas', 'todos' ou 'esses' referindo-se aos contatos recentes listados acima, gere uma ação para cada contato listado, copiando o nome exatamente como está na lista. REGRA DA NOTA AO CONFIRMAR UM PLANO: quando o usuário confirma algo que o Elos propôs (ex: colocar a cadência em tal dia), a note descreve só o que o usuário disse agora (ex: 'Contato realizado'); NUNCA copie o texto de anotações antigas do cadastro. REGRA DA CONVERSA ANTERIOR: se existir o bloco CONVERSA IMEDIATAMENTE ANTERIOR, mensagens curtas ou sem nome (\"pode apagar\", \"apaga\", \"sim, remove\", \"isso\", \"e o outro?\", \"me lembra disso em 3 dias\") se referem à pessoa de quem o Elos acabou de falar. Exemplo: o Elos disse \"Não apaguei o Plinio Reis... Se quiser que eu remova, é só pedir\" e o usuário responde \"pode apagar\" => {\"action\":\"delete_contact\",\"target_name\":\"Plinio Reis\"}. Use o nome completo que aparece na fala do Elos. Se a mensagem for uma nova pergunta, use ask. Se não houver nenhuma pessoa nem compromisso mencionado, responda {"actions":[{"action":"ignore"}]}.`
 
     let parsed: any = { action: 'ignore' }
     let actionList: any[] = []
@@ -754,7 +797,7 @@ serve(async (req) => {
         key = `pick:${userId}:${btoa(bin)}`
       } catch (_e) { key = '' }
       if (!key || key.length > 1800) return `Tenho ${list.length} contatos com "${name}". Me diga o nome completo.`
-      await supabase.from('processed_messages').delete().like('msg_key', `pick:${userId}:%`)
+      await supabase.from('processed_messages').delete().or(`msg_key.like.pick:${userId}:%,msg_key.like.nxt:${userId}:%`)
       const { error: pkErr } = await supabase.from('processed_messages').insert({ msg_key: key })
       if (pkErr) return `Tenho ${list.length} contatos com "${name}". Me diga o nome completo.`
       pickCreated = true
@@ -879,12 +922,14 @@ serve(async (req) => {
       const r = await resolveTarget(cleanVal(act.target_name), act)
       if (!r.contact) return r.reply!
       const nowIso = new Date().toISOString()
+      const remindAt = new Date(Date.now() + days * 86400000).toISOString()
       const { data: cads } = await supabase.from('cadences').select('id')
         .eq('contact_id', r.contact.id).eq('user_id', userId).limit(1)
       const existing = cads && cads.length > 0 ? cads[0] : null
+      // Lembrete e UNICO: grava so a data (remind_at) e nao vira cadencia diaria
       const { error: cErr } = existing
-        ? await supabase.from('cadences').update({ interval_days: days, last_contacted_at: nowIso }).eq('id', existing.id)
-        : await supabase.from('cadences').insert({ contact_id: r.contact.id, user_id: userId, interval_days: days, last_contacted_at: nowIso })
+        ? await supabase.from('cadences').update({ remind_at: remindAt, ...NAG_RESET }).eq('id', existing.id)
+        : await supabase.from('cadences').insert({ contact_id: r.contact.id, user_id: userId, interval_days: 30, last_contacted_at: nowIso, remind_at: remindAt, ...NAG_RESET })
       if (cErr) {
         console.error('[ELOS] ===ERRO_LEMBRETE===', JSON.stringify(cErr))
         return `Não consegui agendar o lembrete de ${r.contact.name} agora. Tenta de novo em instantes.`
@@ -937,6 +982,7 @@ serve(async (req) => {
     // "me ajuda a escrever pro Fulano": rascunho de mensagem com base no historico do contato
     const doDraft = async (act: any): Promise<string> => {
       const r = await resolveTarget(cleanVal(act.target_name), act)
+      if (r.contact) await supabase.from('cadences').update({ ...NAG_RESET }).eq('contact_id', r.contact.id).eq('user_id', userId)
       if (!r.contact) return r.reply!
       const { data: full } = await supabase.from('contacts').select('name, role, company, whatsapp')
         .eq('id', r.contact.id).eq('user_id', userId).maybeSingle()
@@ -989,7 +1035,7 @@ serve(async (req) => {
     }
 
     // Registra UMA anotacao (cria o contato se for novo). Devolve os dados para a resposta resumida.
-    type NoteRes = { reply?: string; name?: string; note?: string; cadence?: any; created?: boolean }
+    type NoteRes = { reply?: string; name?: string; note?: string; cadence?: any; created?: boolean; contactId?: string; askNext?: boolean }
     const doNote = async (act: any): Promise<NoteRes> => {
       const p: any = { ...act }
       p.contact_role = normRole(p.contact_role)
@@ -1031,6 +1077,7 @@ serve(async (req) => {
         const c = found2.length === 1 ? found2[0] : null
         if (c) {
           contactId = c.id
+          p.contact_name = c.name
           const enrichFields: any = {}
           if (p.contact_role && !c.role) enrichFields.role = p.contact_role
           if (p.contact_company && !c.company) enrichFields.company = p.contact_company
@@ -1096,18 +1143,21 @@ serve(async (req) => {
 
       const { data: cadence } = await supabase.from('cadences').select('id, interval_days')
         .eq('contact_id', contactId).maybeSingle()
+      // Prazo dito na anotacao ("retomar em 7 dias") vira lembrete unico (remind_at); a cadencia de fundo nao muda
+      const cdays = Math.round(Number(p.cadence_days))
+      const oneShot = Number.isFinite(cdays) && cdays >= 1 && cdays <= 365 ? new Date(Date.now() + cdays * 86400000).toISOString() : null
       if (cadence) {
         await supabase.from('cadences').update({
-          last_contacted_at: now,
-          interval_days: p.cadence_days || cadence.interval_days
+          last_contacted_at: now, remind_at: oneShot, ...NAG_RESET,
         }).eq('id', cadence.id)
-      } else if (p.cadence_days) {
+      } else if (oneShot || created) {
         await supabase.from('cadences').insert({
           contact_id: contactId, user_id: userId,
-          interval_days: p.cadence_days, last_contacted_at: now,
+          interval_days: 30, last_contacted_at: now, remind_at: oneShot, ...NAG_RESET,
         })
       }
-      return { name: p.contact_name || 'Contato', note: p.note, cadence: p.cadence_days, created }
+      const askNext = !oneShot && /^contato realizado\.?$/i.test(String(p.note ?? '').trim())
+      return { name: p.contact_name || 'Contato', note: p.note, cadence: oneShot ? cdays : null, created, contactId, askNext }
     }
 
     // Perguntas e conversa solta: responde so com o que esta no cadastro do proprio usuario
@@ -1128,12 +1178,12 @@ serve(async (req) => {
           const nts = (h ?? []).map((x: any) => `${String(x.contacted_at).slice(0, 10)}: ${String(x.notes ?? '').replace(/\s*\[(msgid|ZAPI):[^\]]*\]/g, '').replace(/Cadastrado via WhatsApp\.?/gi, '').trim()}`).filter(Boolean)
           lines.push(`- ${c.name}${c.role ? `, ${c.role}` : ''}${c.company ? `, ${c.company}` : ''}. Últimas anotações: ${nts.length ? nts.join(' | ') : 'nenhuma'}`)
         }
-        const { data: cads } = await supabase.from('cadences').select('interval_days, last_contacted_at, contacts(name)')
+        const { data: cads } = await supabase.from('cadences').select('interval_days, last_contacted_at, remind_at, contacts(name)')
           .eq('user_id', userId).limit(500)
         const upcoming = (cads ?? []).map((c: any) => {
           const nm = Array.isArray(c.contacts) ? c.contacts[0]?.name : c.contacts?.name
           const base = c.last_contacted_at ? new Date(c.last_contacted_at).getTime() : Date.now()
-          return { name: nm, due: new Date(base + Number(c.interval_days || 0) * 86400000) }
+          return { name: nm, due: c.remind_at ? new Date(c.remind_at) : new Date(base + Number(c.interval_days || 0) * 86400000) }
         }).filter((x: any) => x.name).sort((a: any, b: any) => a.due.getTime() - b.due.getTime()).slice(0, 8)
           .map((x: any) => `- ${x.name}: ${x.due.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' })}`)
         const hoje = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
@@ -1229,6 +1279,13 @@ serve(async (req) => {
         noteBlock = `✅ *Registrei ${noted.length} contatos no Elos*\n` + noted.map((n) =>
           `• ${n.name}${n.created ? ' (novo)' : ''}: ${shortNote(n.note)}${n.cadence ? ` (em ${n.cadence} ${Number(n.cadence) === 1 ? 'dia' : 'dias'})` : ''}`
         ).join('\n')
+      }
+      if (noted.length === 1 && noted[0].askNext && noted[0].contactId) {
+        await supabase.from('processed_messages').delete().or(`msg_key.like.nxt:${userId}:%,msg_key.like.pick:${userId}:%,msg_key.like.pdel:${userId}:%`)
+        const { error: nxErr } = await supabase.from('processed_messages').insert({ msg_key: `nxt:${userId}:${noted[0].contactId}` })
+        if (!nxErr) {
+          noteBlock += `\n\nQuando retomamos com *${noted[0].name}*?\n1) 3 dias\n2) 7 dias\n3) 30 dias\n4) outro: escreva, por exemplo, 12 dias\nSe não responder, volto em 30 dias.`
+        }
       }
       if (subjectOnly.length > 0 && noted.length > 0) {
         replies.push(`Não cadastrei ${subjectOnly.join(' e ')}: ${subjectOnly.length > 1 ? 'aparecem' : 'aparece'} só como assunto. Se quiser, diga "cadastra ${subjectOnly[0]}".`)

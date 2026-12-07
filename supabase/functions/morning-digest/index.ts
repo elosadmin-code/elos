@@ -82,7 +82,10 @@ function trimNote(text: string, max = 100): string {
 }
 
 const MAX_FRESH = 5
-const MAX_DUE = 8
+const MAX_DUE = 5
+const DORMANT = '2099-12-31'
+// Texto guardado com data relativa ("amanha", "sexta") fica velho: nao repetir depois de um dia
+const REL_WORDS = /\b(hoje|amanh[ãa]|ontem|depois de amanh[ãa]|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo|semana que vem|m[êe]s que vem|essa semana|esta semana)\b/i
 
 function firstName(full: string): string {
   return (full || '').trim().split(/\s+/)[0] || full
@@ -140,23 +143,54 @@ serve(async (req) => {
       // ── Cadencias vencidas ────────────────────────────────────────────────
       const { data: cads } = await supabase
         .from('cadences')
-        .select('contact_id, interval_days, last_contacted_at, contacts(name, company)')
+        .select('contact_id, interval_days, last_contacted_at, remind_at, nag_count, last_nag_on, paused_until, nag_cycle, contacts(name, company)')
         .eq('user_id', userId)
 
+      // Escada de insistencia: mostra 1 manha, pula a seguinte, mostra de novo no 3o dia, pausa 7 dias;
+      // repete uma vez com pausa de 30 dias; depois fica dormente ate o usuario mexer no contato.
+      const addDays = (ymd: string, n: number): string => brtDate(Date.parse(`${ymd}T12:00:00-03:00`) + n * DAY)
       const due = (cads ?? [])
         .filter((c: any) => c.interval_days && c.last_contacted_at)
         .map((c: any) => {
           const last = Date.parse(c.last_contacted_at)
+          const byReminder = !!c.remind_at
+          const isDue = byReminder ? brtDate(Date.parse(c.remind_at)) <= today : now >= last + c.interval_days * DAY
+          let nagCount = Number(c.nag_count || 0)
+          let cycle = Number(c.nag_cycle || 0)
+          let show = isDue
+          let dormant = false
+          if (show && c.paused_until) {
+            const pu = String(c.paused_until)
+            if (pu > today) show = false
+            else if (pu >= DORMANT.slice(0, 4) + '-01-01') { show = false }
+            else { nagCount = 0; cycle += 1; if (cycle >= 2) { show = false; dormant = true } }
+          }
+          if (show && nagCount === 1 && c.last_nag_on && today < addDays(String(c.last_nag_on), 2)) show = false
+          let next: any = null
+          if (show) {
+            if (nagCount === 0) next = { nag_count: 1, last_nag_on: today, nag_cycle: cycle, paused_until: null }
+            else {
+              const pause = cycle === 0 ? 7 : 30
+              next = { nag_count: 2, last_nag_on: today, nag_cycle: cycle, paused_until: addDays(today, pause) }
+            }
+          } else if (dormant) next = { nag_count: 2, nag_cycle: cycle, paused_until: DORMANT }
           return {
             contactId: c.contact_id as string,
             name: (c.contacts?.name ?? 'Contato') as string,
             company: (c.contacts?.company ?? null) as string | null,
             daysSince: Math.floor((now - last) / DAY),
-            overdue: now >= last + c.interval_days * DAY,
+            byReminder,
+            overdue: show,
+            next,
+            dormantOnly: dormant,
           }
         })
-        .filter((c) => c.overdue)
-        .sort((a, b) => b.daysSince - a.daysSince)
+      // quem virou dormente nao aparece, mas o estado e gravado para nao recalcular
+      for (const d of due.filter((x) => x.dormantOnly && x.next)) {
+        await supabase.from('cadences').update(d.next).eq('contact_id', d.contactId).eq('user_id', userId)
+      }
+      const dueList = due.filter((c) => c.overdue)
+        .sort((a, b) => (a.byReminder === b.byReminder ? b.daysSince - a.daysSince : a.byReminder ? -1 : 1))
 
       // ── Agenda de hoje (itens pessoais e compromissos), em ordem de horario ──────────────
       const dayStart = Date.parse(`${today}T00:00:00-03:00`)
@@ -177,7 +211,7 @@ serve(async (req) => {
         for (const c of cn ?? []) agendaNames[c.id] = c.name
       }
 
-      if ((freshAll ?? []).length === 0 && due.length === 0 && agendaToday.length === 0) continue
+      if ((freshAll ?? []).length === 0 && dueList.length === 0 && agendaToday.length === 0) continue
 
       // Uma trava por usuario por dia: nunca manda duas mensagens na mesma manha
       const digestKey = `digest:${userId}:${today}`
@@ -190,7 +224,7 @@ serve(async (req) => {
       }
 
       // Quem ja foi avisado no D+1 nao precisa aparecer de novo como atrasado hoje
-      const dueAll = due.filter((d) => !claimedFresh.some((f) => f.id === d.contactId))
+      const dueAll = dueList.filter((d) => !claimedFresh.some((f) => f.id === d.contactId))
       const dueShown = dueAll.slice(0, MAX_DUE)
       const dueExtra = dueAll.length - dueShown.length
 
@@ -232,24 +266,31 @@ serve(async (req) => {
         for (const d of dueShown) {
           const { data: h } = await supabase
             .from('contact_history')
-            .select('notes, next_step')
+            .select('notes, next_step, contacted_at')
             .eq('contact_id', d.contactId)
             .order('contacted_at', { ascending: false })
             .limit(1)
             .maybeSingle()
           const note = (h?.notes ?? '').replace(/\s*\[msgid:[^\]]*\]/g, '').replace(/\s*\[ZAPI:[^\]]*\]/g, '').trim()
-          const step = String((h as any)?.next_step ?? '').trim()
-          const short = trimNote(note, 120)
+          let step = String((h as any)?.next_step ?? '').trim()
+          let short = /^cadastrado via whatsapp/i.test(note) ? '' : trimNote(note, 120)
+          const histAt = (h as any)?.contacted_at ? Date.parse((h as any).contacted_at) : 0
+          const old = !histAt || now - histAt > DAY
+          const ddmm = histAt ? new Date(histAt).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' }) : ''
+          let tail = ''
+          if (old && ((step && REL_WORDS.test(step)) || (!step && short && REL_WORDS.test(short)))) {
+            tail = ddmm ? `. Última conversa em ${ddmm}` : ''
+          } else tail = step ? `. Próximo passo: ${step}` : short ? `. Última vez: ${short}` : ''
           const dias = d.daysSince === 1 ? 'dia' : 'dias'
-          const tail = step ? `. Próximo passo: ${step}` : short ? `. Última vez: ${short}` : ''
-          lines.push(`• *${d.name}*${d.company ? ` (${d.company})` : ''}, ${d.daysSince} ${dias} sem contato${tail}`)
+          const head = d.byReminder ? 'lembrete que você pediu' : `${d.daysSince} ${dias} sem contato`
+          lines.push(`• *${d.name}*${d.company ? ` (${d.company})` : ''}, ${head}${tail}`)
         }
         const total = dueShown.length + Math.max(dueExtra, 0)
         dueParts.push(
           `${total === 1 ? 'Pedindo retomada hoje:' : `${total} relações pedindo retomada hoje:`}\n${lines.join('\n')}${dueExtra > 0 ? `\ne mais ${dueExtra} no painel` : ''}`
         )
         if (claimedFresh.length === 0) {
-          dueParts.push(`Quer ajuda? Diga, por exemplo: "me ajuda a escrever pra ${firstName(dueShown[0].name)}".`)
+          dueParts.push(`Quer ajuda? Diga, por exemplo: "me ajuda a escrever pra ${firstName(dueShown[0].name)}" ou "falei com ${firstName(dueShown[0].name)}".`)
         }
       }
 
@@ -266,6 +307,9 @@ serve(async (req) => {
       }
       if (ok) {
         sent++
+        for (const d of dueShown) {
+          if (d.next) await supabase.from('cadences').update(d.next).eq('contact_id', d.contactId).eq('user_id', userId)
+        }
       } else {
         failed++
         // libera todas as travas para nova tentativa na proxima execucao
