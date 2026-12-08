@@ -74,7 +74,7 @@ async function readBody(req: Request): Promise<any> {
   } else {
     rawText = new TextDecoder().decode(bytes)
   }
-  console.log('[ELOS] Body raw:', rawText.slice(0, 2000))
+  console.log('[ELOS] Body recebido, bytes:', rawText.length)
   return JSON.parse(rawText)
 }
 
@@ -106,8 +106,7 @@ serve(async (req) => {
     const raw = await readBody(req)
     const body = raw.message || raw
     console.log('[ELOS] Keys:', Object.keys(body).join(', '))
-    console.log('[ELOS] sender:', JSON.stringify(body.sender))
-    console.log('[ELOS] contents:', JSON.stringify(body.contents))
+    console.log('[ELOS] contents:', Array.isArray(body.contents) ? body.contents.map((c: any) => c?.type).join(',') : 'n/a')
     console.log('[ELOS] created_by:', body.created_by)
     console.log('[ELOS] channel_id:', body.channel_id)
     console.log('[ELOS] messageEventType:', raw.messageEventType)
@@ -191,7 +190,7 @@ serve(async (req) => {
         return ok({ skipped: 'stale_message' })
       }
     }
-    console.log('[ELOS] Remetente (clean):', senderPhone)
+    console.log('[ELOS] Remetente identificado, final:', senderPhone.slice(-4))
 
     // Extract channel_id from webhook body (Z-API Omni sends this)
     const channelId = body.channel_id || body.channelId || Deno.env.get('ZAPI_INSTANCE_ID') || ''
@@ -230,7 +229,7 @@ serve(async (req) => {
       }
     }
 
-    console.log(`[ELOS] Tipo: ${messageType}, Texto: "${messageText.slice(0, 100)}"`)
+    console.log(`[ELOS] Tipo: ${messageType}, tamanho do texto: ${messageText.length}`)
 
     // ── Áudio: baixar e transcrever com Groq Whisper ──────────────────────
     let audioMime = 'audio/ogg'
@@ -297,7 +296,7 @@ serve(async (req) => {
           return ok({ skipped: 'groq_error', status: groqResp.status, detail: JSON.stringify(groqData).slice(0, 200) })
         }
         messageText = groqData.text || ''
-        console.log('[ELOS] Transcrição Groq:', messageText.slice(0, 300))
+        console.log('[ELOS] Transcrição Groq, tamanho:', messageText.length)
       } catch (e) {
         console.error('[ELOS] Audio/Groq error:', String(e))
         return ok({ skipped: 'audio_error', error: String(e) })
@@ -354,7 +353,7 @@ serve(async (req) => {
         console.error('[ELOS] erro ao buscar perfil, nao vou tentar cadastrar:', JSON.stringify(profileErr))
         return ok({ skipped: 'profile_lookup_error' })
       }
-      console.log(`[ELOS] Numero sem cadastro: ${senderPhone}`)
+      console.log(`[ELOS] Numero sem cadastro, final: ${senderPhone.slice(-4)}`)
       if (messageText.trim().length < 3) return ok({ skipped: 'too_short_unknown' })
 
       // ── Cadastro pelo proprio WhatsApp (link de convite) ─────────────────────
@@ -485,7 +484,7 @@ serve(async (req) => {
         return ok({ skipped: 'duplicate_message', msgId })
       }
     }
-    console.log(`[ELOS] Msg de ${senderName} (${senderPhone}): "${messageText.slice(0, 100)}"`)
+    console.log(`[ELOS] Msg recebida, tamanho: ${messageText.length}`)
 
     const apiKey = Deno.env.get('ANTHROPIC_API_KEY')
     if (!apiKey) {
@@ -493,7 +492,7 @@ serve(async (req) => {
       return ok({ skipped: 'no_api_key' })
     }
 
-    console.log('[ELOS] ===CLAUDE_INICIO=== apiKey_prefix:', apiKey.slice(0, 10) + '...' + ' len:' + apiKey.length)
+    console.log('[ELOS] ===CLAUDE_INICIO=== chave presente:', !!apiKey)
 
     // Ultimo contato registrado (para entender "ajusta o nome deste ultimo cliente")
     const { data: lastHist } = await supabase
@@ -762,7 +761,7 @@ serve(async (req) => {
     console.log('[ELOS] ===CLAUDE_STATUS===', claudeRes.status)
     const claudeData = await claudeRes.json()
     await logUsage('interpret', 'claude-haiku-5-5', claudeData?.usage)
-    console.log('[ELOS] ===CLAUDE_FULL===', JSON.stringify(claudeData).slice(0, 1500))
+    console.log('[ELOS] ===CLAUDE_USO===', JSON.stringify(claudeData?.usage ?? {}), claudeData?.stop_reason ?? '')
 
     if (!claudeRes.ok) {
       console.error('[ELOS] Claude API erro:', JSON.stringify(claudeData).slice(0, 500))
@@ -772,7 +771,7 @@ serve(async (req) => {
 
     const textBlock = claudeData.content?.find((c: any) => c.type === 'text')
     const claudeRaw = textBlock?.text?.trim() ?? ''
-    console.log('[ELOS] ===CLAUDE_RAW===', claudeRaw.slice(0, 3000))
+    console.log('[ELOS] ===CLAUDE_RESPOSTA=== tamanho:', claudeRaw.length)
 
     try {
       const clean = claudeRaw.replace(/^```json?\n?/, '').replace(/\n?```$/, '').trim()
@@ -781,7 +780,7 @@ serve(async (req) => {
         actionList = Array.isArray(j?.actions) ? j.actions : (j && j.action ? [j] : [])
       }
     } catch (e) {
-      console.error('[ELOS] Claude parse falhou:', String(e), '| raw:', claudeRaw.slice(0, 200))
+      console.error('[ELOS] Claude parse falhou:', String(e), '| tamanho:', claudeRaw.length)
     }
 
     }
@@ -1155,7 +1154,7 @@ serve(async (req) => {
             return nt.length >= 2 && sameW(toks3[0], nt[0]) && sameW(toks3[toks3.length - 1], nt[nt.length - 1])
           })
           if (near3.length === 1) {
-            console.log('[ELOS] ===NOME_PARECIDO===', p.contact_name, '->', near3[0].name)
+            console.log('[ELOS] ===NOME_PARECIDO===')
             contactId = near3[0].id
             p.contact_name = near3[0].name
           } else if (near3.length > 1) {
@@ -1165,7 +1164,7 @@ serve(async (req) => {
       }
 
       if (!contactId && p.contact_name) {
-        console.log('[ELOS] ===CRIANDO_CONTATO===', p.contact_name)
+        console.log('[ELOS] ===CRIANDO_CONTATO===')
         const { data: newC, error: insertErr } = await supabase.from('contacts').insert({
           user_id: userId, name: p.contact_name,
           whatsapp: p.contact_phone ? cleanPhone(p.contact_phone) : null,
