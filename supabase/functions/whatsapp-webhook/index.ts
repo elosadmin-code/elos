@@ -89,6 +89,21 @@ serve(async (req) => {
     return new Response('Method not allowed', { status: 405 })
   }
 
+  // Chave no endereco do webhook (?k=...): a Z-API nao manda cabecalho de token, entao a trava viaja na URL.
+  // Fase 1 (padrao): so observa e registra. Fase 2: com WEBHOOK_ENFORCE=1 recusa quem nao traz a chave certa.
+  {
+    const urlKey = Deno.env.get('WEBHOOK_URL_KEY') || ''
+    if (urlKey) {
+      let got = ''
+      try { got = new URL(req.url).searchParams.get('k') || '' } catch (_e) { got = '' }
+      const okKey = got.length > 0 && got === urlKey
+      console.warn('[ELOS] AUTH_OBS2 chave_url_ok=' + String(okKey))
+      if (!okKey && Deno.env.get('WEBHOOK_ENFORCE') === '1') {
+        return new Response('Unauthorized', { status: 401 })
+      }
+    }
+  }
+
   // Validar token da Z-API (proteção contra requisições externas indevidas)
   const expectedToken = Deno.env.get('ZAPI_CLIENT_TOKEN') || ''
   if (expectedToken) {
