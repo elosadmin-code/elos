@@ -631,7 +631,7 @@ serve(async (req) => {
                 const okCancel = bp.asaas_subscription_id ? await cancelSubscription(bp.asaas_subscription_id) : false
                 if (!okCancel) {
                   await sendOwner(`Elos: ${who} pediu para cancelar a assinatura e não consegui cancelar sozinho. Confere no Asaas.`)
-                  await replyToUser('Recebi o seu pedido, mas não consegui concluir o cancelamento agora. Já avisei o time e eu confirmo por aqui em breve.')
+                  await replyToUser('Recebi o seu pedido, mas não consegui concluir o cancelamento agora. Já avisei o time e vamos resolver.')
                   return ok({ action: 'cancel_plan', error: 'asaas_failed' })
                 }
                 await supabase.from('profiles').update({ subscription_status: 'canceled', canceled_at: new Date().toISOString() }).eq('id', userId)
@@ -642,14 +642,16 @@ serve(async (req) => {
                 const until = bp.paid_until ? fmtDay(bp.paid_until) : null
                 let refundLine = ''
                 let ownerLine = ''
+                let fullRefund = false
                 if (daysSince !== null && daysSince <= 7) {
-                  refundLine = '\n\nComo você está dentro dos 7 primeiros dias, o valor é devolvido por inteiro. Já avisei o time e você recebe a confirmação por aqui.'
+                  fullRefund = true
+                  refundLine = '\n\nComo você está dentro dos 7 primeiros dias, o valor é devolvido por inteiro, pela mesma forma de pagamento. Ele aparece na sua fatura ou no extrato do banco em alguns dias.'
                   ownerLine = 'REEMBOLSO INTEGRAL (dentro de 7 dias).'
                 } else if (bp.billing_cycle === 'YEARLY') {
-                  refundLine = '\n\nComo o seu plano é anual, devolvemos o valor proporcional aos meses que você não vai usar. Já avisei o time e você recebe a confirmação por aqui.'
+                  refundLine = '\n\nComo o seu plano é anual, devolvemos o valor proporcional aos meses que você não vai usar, pela mesma forma de pagamento. Ele aparece na sua fatura ou no extrato do banco.'
                   ownerLine = 'PLANO ANUAL: reembolso proporcional aos meses não usados.'
                 }
-                await replyToUser(`Pronto, sua assinatura foi cancelada e nada mais será cobrado.${until ? ` Você continua com acesso até ${until}.` : ''}${refundLine}\n\nSe quiser voltar, é só pedir o plano *mensal* ou *anual* por aqui.`)
+                await replyToUser(`Pronto, sua assinatura foi cancelada e nada mais será cobrado.${until && !fullRefund ? ` Você continua com acesso até ${until}.` : ''}${refundLine}\n\nSe quiser voltar, é só pedir o plano *mensal* ou *anual* por aqui.`)
                 await sendOwner(`Elos: ${who} cancelou a assinatura (${bp.billing_cycle === 'YEARLY' ? 'anual' : 'mensal'}). ${ownerLine || 'Sem reembolso a fazer.'}`)
                 return ok({ action: 'cancel_plan', canceled: true })
               }

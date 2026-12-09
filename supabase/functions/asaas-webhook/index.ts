@@ -176,6 +176,10 @@ serve(async (req) => {
       await supabase.from('profiles').update({
         subscription_status: 'canceled', paid_until: null, canceled_at: new Date().toISOString(),
       }).eq('id', profile.id)
+      if (profile.whatsapp_number) {
+        await sendWhatsApp(profile.whatsapp_number,
+          'Seu reembolso do Elos foi processado. O valor volta pela mesma forma de pagamento e aparece na sua fatura ou no extrato do banco em alguns dias.')
+      }
     } else if (event === 'SUBSCRIPTION_DELETED' || event === 'SUBSCRIPTION_INACTIVATED') {
       // o acesso segue ate paid_until; quem decide e o porteiro do whatsapp-webhook
       await supabase.from('profiles').update({
