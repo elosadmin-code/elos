@@ -9,6 +9,7 @@
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { accessFor } from '../_shared/access.ts'
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -122,7 +123,7 @@ serve(async (req) => {
   try {
     const { data: profiles, error: pErr } = await supabase
       .from('profiles')
-      .select('id, whatsapp_number')
+      .select('id, whatsapp_number, subscription_status, trial_ends_at, paid_until')
       .not('whatsapp_number', 'is', null)
     if (pErr) throw pErr
 
@@ -130,6 +131,7 @@ serve(async (req) => {
       const userId = profile.id as string
       const phone = profile.whatsapp_number as string
       if (!phone || isElosLine(phone)) continue
+      if (!accessFor(profile as any, now).ok) { skipped++; continue } // sem acesso (teste acabou ou assinatura encerrada): sem resumo
 
       // ── Quem foi cadastrado nas ultimas 24 horas ─────────────────────────────────────────
       const { data: freshAll } = await supabase

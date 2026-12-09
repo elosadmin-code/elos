@@ -7,6 +7,7 @@
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { deactivateLink } from '../_shared/asaas.ts'
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -85,21 +86,38 @@ serve(async (req) => {
   const paymentId: string | null = payment?.id ?? null
   const subscriptionId: string | null = payment?.subscription ?? subscription?.id ?? null
   const customerId: string | null = payment?.customer ?? subscription?.customer ?? null
+  const paymentLinkId: string | null = payment?.paymentLink ?? subscription?.paymentLink ?? null
   const value: number | null = payment?.value ?? subscription?.value ?? null
 
-  // localiza o perfil pela assinatura (ou, na falta, pelo cliente)
+  // localiza o perfil pela assinatura, pelo cliente ou, na primeira cobranca, pelo link de pagamento que o Elos enviou
+  const cols = 'id, full_name, whatsapp_number, subscription_status, billing_cycle, paid_until, asaas_subscription_id, asaas_customer_id, asaas_payment_link_id'
   let profile: any = null
   if (subscriptionId) {
-    const { data } = await supabase.from('profiles')
-      .select('id, full_name, whatsapp_number, subscription_status, billing_cycle, paid_until')
+    const { data } = await supabase.from('profiles').select(cols)
       .eq('asaas_subscription_id', subscriptionId).maybeSingle()
     profile = data
   }
   if (!profile && customerId) {
-    const { data } = await supabase.from('profiles')
-      .select('id, full_name, whatsapp_number, subscription_status, billing_cycle, paid_until')
+    const { data } = await supabase.from('profiles').select(cols)
       .eq('asaas_customer_id', customerId).maybeSingle()
     profile = data
+  }
+  if (!profile && paymentLinkId) {
+    const { data } = await supabase.from('profiles').select(cols)
+      .eq('asaas_payment_link_id', paymentLinkId).maybeSingle()
+    profile = data
+  }
+
+  // guarda os ids da assinatura e do cliente assim que aparecem (eventos seguintes passam a achar o perfil direto)
+  if (profile) {
+    const ids: Record<string, string> = {}
+    if (subscriptionId && !profile.asaas_subscription_id) ids.asaas_subscription_id = subscriptionId
+    if (customerId && !profile.asaas_customer_id) ids.asaas_customer_id = customerId
+    if (Object.keys(ids).length > 0) {
+      const { error: idErr } = await supabase.from('profiles').update(ids).eq('id', profile.id)
+      if (idErr) console.error('[ELOS-ASAAS] erro ao guardar ids:', JSON.stringify(idErr))
+      else profile = { ...profile, ...ids }
+    }
   }
 
   // regra de idempotencia: o mesmo evento nunca roda duas vezes
@@ -135,6 +153,12 @@ serve(async (req) => {
         subscription_status: 'active', paid_until: until, canceled_at: null,
       }).eq('id', profile.id)
       if (error) throw error
+
+      // o link ja cumpriu o papel: desativa para ninguem criar uma segunda assinatura por ele
+      if (profile.asaas_payment_link_id) {
+        const closed = await deactivateLink(profile.asaas_payment_link_id)
+        if (!closed) console.warn('[ELOS-ASAAS] nao consegui desativar o link de pagamento')
+      }
 
       if (!wasActive) {
         const plano = profile.billing_cycle === 'YEARLY' ? 'anual' : 'mensal'

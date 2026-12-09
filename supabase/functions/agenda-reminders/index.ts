@@ -6,6 +6,7 @@
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { accessFor } from '../_shared/access.ts'
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -95,8 +96,9 @@ serve(async (req) => {
 
     for (const it of items ?? []) {
       if (!(await claim(`agn:${it.id}`))) continue
-      const { data: prof } = await supabase.from('profiles').select('whatsapp_number').eq('id', it.user_id).maybeSingle()
+      const { data: prof } = await supabase.from('profiles').select('whatsapp_number, subscription_status, trial_ends_at, paid_until').eq('id', it.user_id).maybeSingle()
       if (!prof?.whatsapp_number || isElosLine(prof.whatsapp_number)) continue
+      if (!accessFor(prof as any, now).ok) continue // sem acesso: sem lembrete
 
       const mins = Math.max(1, Math.round((Date.parse(it.event_at) - now) / 60000))
       const quando = mins >= 90 ? `daqui a ${Math.round(mins / 60)}h` : mins >= 60 ? 'daqui a 1h' : `daqui a ${mins} min`

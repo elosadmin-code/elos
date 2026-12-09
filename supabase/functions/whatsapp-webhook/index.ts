@@ -1,6 +1,8 @@
 // Elos — Webhook Z-API Omni
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+import { accessFor } from "../_shared/access.ts"
+import { PLANS, createSubscriptionLink, deactivateLink, cancelSubscription, type Cycle } from "../_shared/asaas.ts"
 
 // Chave fonetica simples para nomes em portugues e arabe/estrangeiros ditos em audio:
 // Chadi, Shadi e Xadi viram "xadi"; Philippe e Filipe viram "filipe"
@@ -456,6 +458,7 @@ serve(async (req) => {
         `Eu sou o seu assistente de relacionamento aqui no WhatsApp. Depois de falar com alguém, me conta por texto ou por áudio. Por exemplo:\n\n` +
         `"Falei com a Ana, diretora da Lumina. Quero retomar na sexta."\n\n` +
         `Eu registro a pessoa, guardo o contexto e te lembro de retomar na hora certa. Todo dia de manhã te mando um resumo do que pede atenção. Você também pode me pedir para ajustar o nome, o cargo ou a empresa de alguém, ou apagar um contato.\n\n` +
+        `Você tem 7 dias grátis para testar, sem cartão. Depois, é só escolher o plano mensal ou anual por aqui mesmo.\n\n` +
         `Seus contatos e anotações ficam guardados só para o Elos funcionar, e são seus. Para apagar ou tirar seus dados, é só me pedir por aqui. Ao continuar, você concorda com isso.\n\n` +
         `Já pode mandar o primeiro contato.`
       )
@@ -571,6 +574,170 @@ serve(async (req) => {
         }
         return r.ok
       } catch (_e) { return false }
+    }
+
+    // ── Cobranca: porteiro, escolha do plano (mensal / anual) e cancelamento ─────────────
+    // Regra de acesso unica em _shared/access.ts. Qualquer falha aqui NUNCA derruba quem tem acesso.
+    {
+      let bp: any = null
+      let access = { ok: true, reason: 'unknown' }
+      try {
+        const { data } = await supabase.from('profiles')
+          .select('subscription_status, trial_ends_at, paid_until, billing_cycle, asaas_subscription_id, asaas_payment_link_id, asaas_payment_link_url, full_name, whatsapp_number')
+          .eq('id', userId).maybeSingle()
+        bp = data
+        if (bp) access = accessFor(bp)
+      } catch (e) { console.error('[ELOS] ===ERRO_PORTEIRO===', String(e)?.slice(0, 200)) }
+
+      if (bp) {
+        try {
+          const nb = messageText.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
+          const status: string = bp.subscription_status ?? 'trialing'
+          const fmtDay = (d: string) => `${String(d).slice(8, 10)}/${String(d).slice(5, 7)}/${String(d).slice(0, 4)}`
+          const sendOwner = async (text: string) => {
+            const owner = Deno.env.get('OWNER_PHONE') || ''
+            const secret = Deno.env.get('ZAPI_SECRET_KEY') || ''
+            if (!owner || !secret || !channelId) return
+            const d = owner.replace(/\D/g, '')
+            const to = d.startsWith('55') ? d : `55${d}`
+            if (isElosLine(to)) return
+            try {
+              await fetch(`https://api.omni.z-api.io/v1/channels/${channelId}/messages`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${secret}` },
+                body: JSON.stringify({ recipient: { identifier: to }, content: { type: 'TEXT', body: { message: text } } }),
+              })
+            } catch (_e) { /* aviso ao dono e opcional */ }
+          }
+          const who = bp.full_name || `final ${String(bp.whatsapp_number ?? '').slice(-4)}`
+
+          if (status === 'trialing' && !access.ok) {
+            await supabase.from('profiles').update({ subscription_status: 'expired' }).eq('id', userId)
+          }
+
+          // (a) resposta SIM / NAO ao pedido de cancelamento (vale 10 min)
+          {
+            const since = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+            const { data: pc } = await supabase.from('processed_messages').select('msg_key')
+              .eq('msg_key', `cancel:${userId}`).gte('created_at', since).limit(1)
+            if (pc && pc.length > 0) {
+              const yn = classifyYesNo(nb)
+              await supabase.from('processed_messages').delete().eq('msg_key', `cancel:${userId}`)
+              if (yn === 'no') {
+                await replyToUser('Ok, mantive a sua assinatura.')
+                return ok({ action: 'cancel_plan', cancelled: true })
+              }
+              if (yn === 'yes') {
+                const okCancel = bp.asaas_subscription_id ? await cancelSubscription(bp.asaas_subscription_id) : false
+                if (!okCancel) {
+                  await sendOwner(`Elos: ${who} pediu para cancelar a assinatura e não consegui cancelar sozinho. Confere no Asaas.`)
+                  await replyToUser('Recebi o seu pedido, mas não consegui concluir o cancelamento agora. Já avisei o time e eu confirmo por aqui em breve.')
+                  return ok({ action: 'cancel_plan', error: 'asaas_failed' })
+                }
+                await supabase.from('profiles').update({ subscription_status: 'canceled', canceled_at: new Date().toISOString() }).eq('id', userId)
+                // primeiro pagamento: define se vale o reembolso integral dos 7 dias
+                const { data: fp } = await supabase.from('billing_events').select('created_at')
+                  .eq('user_id', userId).in('event', ['PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED']).order('created_at', { ascending: true }).limit(1)
+                const daysSince = fp && fp.length > 0 ? (Date.now() - Date.parse(fp[0].created_at)) / 86400000 : null
+                const until = bp.paid_until ? fmtDay(bp.paid_until) : null
+                let refundLine = ''
+                let ownerLine = ''
+                if (daysSince !== null && daysSince <= 7) {
+                  refundLine = '\n\nComo você está dentro dos 7 primeiros dias, o valor é devolvido por inteiro. Já avisei o time e você recebe a confirmação por aqui.'
+                  ownerLine = 'REEMBOLSO INTEGRAL (dentro de 7 dias).'
+                } else if (bp.billing_cycle === 'YEARLY') {
+                  refundLine = '\n\nComo o seu plano é anual, devolvemos o valor proporcional aos meses que você não vai usar. Já avisei o time e você recebe a confirmação por aqui.'
+                  ownerLine = 'PLANO ANUAL: reembolso proporcional aos meses não usados.'
+                }
+                await replyToUser(`Pronto, sua assinatura foi cancelada e nada mais será cobrado.${until ? ` Você continua com acesso até ${until}.` : ''}${refundLine}\n\nSe quiser voltar, é só pedir o plano *mensal* ou *anual* por aqui.`)
+                await sendOwner(`Elos: ${who} cancelou a assinatura (${bp.billing_cycle === 'YEARLY' ? 'anual' : 'mensal'}). ${ownerLine || 'Sem reembolso a fazer.'}`)
+                return ok({ action: 'cancel_plan', canceled: true })
+              }
+              // qualquer outro texto: segue o fluxo normal
+            }
+          }
+
+          // (b) pedido de cancelamento
+          const wantsCancel = /\bcancel(ar|o|amento)\b/.test(nb) && (/\b(assinatura|plano|cobranca|renovacao|pagamento)\b/.test(nb) || (nb.split(' ').length <= 3 && /\bquero\b/.test(nb)))
+          if (wantsCancel) {
+            if (status === 'founder') {
+              await replyToUser('Você está no plano fundador, então não há cobrança para cancelar.')
+              return ok({ action: 'cancel_plan', founder: true })
+            }
+            if (status === 'canceled') {
+              await replyToUser(`Sua assinatura já está cancelada${bp.paid_until ? `, com acesso até ${fmtDay(bp.paid_until)}` : ''}. Nada mais será cobrado.`)
+              return ok({ action: 'cancel_plan', already: true })
+            }
+            if (!bp.asaas_subscription_id) {
+              await replyToUser(status === 'trialing'
+                ? 'Você ainda está no teste grátis e nada será cobrado. Se não quiser continuar, é só não escolher um plano.'
+                : 'Não encontrei uma assinatura ativa na sua conta, então nada será cobrado.')
+              return ok({ action: 'cancel_plan', no_subscription: true })
+            }
+            await supabase.from('processed_messages').delete().eq('msg_key', `cancel:${userId}`)
+            await supabase.from('processed_messages').insert({ msg_key: `cancel:${userId}` })
+            await replyToUser(`Quer mesmo cancelar a sua assinatura? Você continua com acesso${bp.paid_until ? ` até ${fmtDay(bp.paid_until)}` : ' até o fim do período pago'}. Responda *SIM* para cancelar ou *NÃO* para manter.`)
+            return ok({ action: 'cancel_plan', ask: true })
+          }
+
+          // (c) escolha do plano: so frases curtas e explicitas ("mensal", "quero o anual")
+          const planMatch = nb.match(/^(?:(?:quero|vou de|vou querer|pode ser|prefiro|escolho|fico com|plano)\s+)?(?:o |a |de )?(?:plano )?(mensal|anual)(?: por favor| pfv| pf)?$/)
+          const subscribed = status === 'active' && access.ok
+          if (planMatch && status !== 'founder' && !subscribed) {
+            if (bp.asaas_subscription_id && (status === 'past_due' || status === 'active')) {
+              await sendOwner(`Elos: ${who} pediu um link de pagamento, mas já tem assinatura no Asaas (${status}). Confere a cobrança em aberto.`)
+              await replyToUser('Você já tem uma assinatura, e o último pagamento ainda não foi identificado. O Asaas envia a cobrança por e-mail e SMS. Se já pagou, me avise que eu confiro.')
+              return ok({ action: 'choose_plan', has_subscription: true })
+            }
+            const cycle: Cycle = planMatch[1] === 'anual' ? 'YEARLY' : 'MONTHLY'
+            const plan = PLANS[cycle]
+            let link: { id: string; url: string } | null = null
+            if (bp.asaas_payment_link_id && bp.asaas_payment_link_url && bp.billing_cycle === cycle) {
+              link = { id: bp.asaas_payment_link_id, url: bp.asaas_payment_link_url } // mesmo plano: reaproveita o link
+            } else {
+              if (bp.asaas_payment_link_id) await deactivateLink(bp.asaas_payment_link_id)
+              link = await createSubscriptionLink(cycle)
+              if (link) {
+                const { error: lkErr } = await supabase.from('profiles').update({
+                  billing_cycle: cycle, asaas_payment_link_id: link.id, asaas_payment_link_url: link.url, checkout_sent_at: new Date().toISOString(),
+                }).eq('id', userId)
+                if (lkErr) { console.error('[ELOS] ===ERRO_SALVAR_LINK===', JSON.stringify(lkErr)); link = null }
+              }
+            }
+            if (!link) {
+              await replyToUser('Não consegui gerar o link de pagamento agora. Tenta de novo em alguns minutos, por favor.')
+              return ok({ action: 'choose_plan', error: 'link_failed' })
+            }
+            await replyToUser(
+              `Plano ${plan.label}: ${plan.text}.\n\n${link.url}\n\n` +
+              `Na página você escolhe Pix ou cartão e preenche seus dados. Assim que o pagamento confirmar, eu aviso aqui.\n\n` +
+              `Pode cancelar quando quiser, por aqui mesmo. Nos primeiros 7 dias depois da compra, devolvo o valor por inteiro.\n\n` +
+              `Se preferir o outro plano, é só me dizer *${cycle === 'YEARLY' ? 'mensal' : 'anual'}*.`)
+            return ok({ action: 'choose_plan', cycle })
+          }
+
+          // (d) porteiro: sem acesso, so responde com o caminho para assinar (no maximo uma vez a cada 30 min)
+          if (!access.ok) {
+            const bucket = Math.floor(Date.now() / (30 * 60 * 1000))
+            const { error: gErr } = await supabase.from('processed_messages').insert({ msg_key: `gate:${userId}:${bucket}` })
+            if (!gErr) {
+              const head = access.reason === 'canceled'
+                ? 'Sua assinatura foi cancelada e o período pago terminou.'
+                : access.reason === 'payment_missing'
+                  ? 'Não identifiquei o pagamento da sua assinatura.'
+                  : 'Seu teste grátis terminou.'
+              await replyToUser(
+                `${head} Seus contatos e anotações continuam guardados. Para voltar a usar o Elos, escolha o plano:\n\n` +
+                `*MENSAL*: ${PLANS.MONTHLY.text}\n*ANUAL*: ${PLANS.YEARLY.text}\n\nÉ só responder *mensal* ou *anual* que eu te mando o link de pagamento.`)
+            }
+            return ok({ action: 'gate', reason: access.reason })
+          }
+        } catch (e) {
+          console.error('[ELOS] ===ERRO_COBRANCA===', String(e)?.slice(0, 300))
+          // se algo falhar aqui, quem nao tem acesso nao passa; quem tem, segue normalmente
+          if (!access.ok) return ok({ action: 'gate', error: true })
+        }
+      }
     }
 
     // ── Confirmacao de exclusao pendente (resposta "sim" / "nao") ─────────────
