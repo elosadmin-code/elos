@@ -2,7 +2,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import { accessFor } from "../_shared/access.ts"
-import { PLANS, createSubscriptionLink, deactivateLink, cancelSubscription, type Cycle } from "../_shared/asaas.ts"
+import { PLANS, createSubscriptionLink, deactivateLink, cancelSubscription, type Cycle, type PayMethod } from "../_shared/asaas.ts"
 
 // Chave fonetica simples para nomes em portugues e arabe/estrangeiros ditos em audio:
 // Chadi, Shadi e Xadi viram "xadi"; Philippe e Filipe viram "filipe"
@@ -680,40 +680,70 @@ serve(async (req) => {
             return ok({ action: 'cancel_plan', ask: true })
           }
 
-          // (c) escolha do plano: so frases curtas e explicitas ("mensal", "quero o anual")
-          const planMatch = nb.match(/^(?:(?:quero|vou de|vou querer|pode ser|prefiro|escolho|fico com|plano)\s+)?(?:o |a |de )?(?:plano )?(mensal|anual)(?: por favor| pfv| pf)?$/)
+          // (c) escolha do plano e da forma de pagamento (Pix ou cartao, sem boleto).
+          // So frases curtas e explicitas: "mensal", "quero o anual", "anual pix", "pix".
+          const planMatch = nb.match(/^(?:(?:quero|vou de|vou querer|pode ser|prefiro|escolho|fico com|plano)\s+)?(?:o |a |de )?(?:plano )?(mensal|anual)(?:\s+(?:no |com |via |pelo |de )?(pix|cartao(?: de credito)?|credito))?(?: por favor| pfv| pf)?$/)
+          const methodOnly = nb.match(/^(?:(?:quero|vou de|vai de|pode ser|prefiro|escolho|fico com)\s+)?(?:no |com |via |pelo |o )?(pix|cartao(?: de credito)?|credito)(?: por favor| pfv| pf)?$/)
           const subscribed = status === 'active' && access.ok
-          if (planMatch && status !== 'founder' && !subscribed) {
-            if (bp.asaas_subscription_id && (status === 'past_due' || status === 'active')) {
-              await sendOwner(`Elos: ${who} pediu um link de pagamento, mas já tem assinatura no Asaas (${status}). Confere a cobrança em aberto.`)
-              await replyToUser('Você já tem uma assinatura, e o último pagamento ainda não foi identificado. O Asaas envia a cobrança por e-mail e SMS. Se já pagou, me avise que eu confiro.')
-              return ok({ action: 'choose_plan', has_subscription: true })
-            }
-            const cycle: Cycle = planMatch[1] === 'anual' ? 'YEARLY' : 'MONTHLY'
+          const toMethod = (w: string): PayMethod => (w === 'pix' ? 'PIX' : 'CREDIT_CARD')
+
+          const sendLink = async (cycle: Cycle, method: PayMethod) => {
             const plan = PLANS[cycle]
-            let link: { id: string; url: string } | null = null
-            if (bp.asaas_payment_link_id && bp.asaas_payment_link_url && bp.billing_cycle === cycle) {
-              link = { id: bp.asaas_payment_link_id, url: bp.asaas_payment_link_url } // mesmo plano: reaproveita o link
-            } else {
-              if (bp.asaas_payment_link_id) await deactivateLink(bp.asaas_payment_link_id)
-              link = await createSubscriptionLink(cycle)
-              if (link) {
-                const { error: lkErr } = await supabase.from('profiles').update({
-                  billing_cycle: cycle, asaas_payment_link_id: link.id, asaas_payment_link_url: link.url, checkout_sent_at: new Date().toISOString(),
-                }).eq('id', userId)
-                if (lkErr) { console.error('[ELOS] ===ERRO_SALVAR_LINK===', JSON.stringify(lkErr)); link = null }
-              }
+            if (bp.asaas_payment_link_id) await deactivateLink(bp.asaas_payment_link_id)
+            let link = await createSubscriptionLink(cycle, method)
+            if (link) {
+              const { error: lkErr } = await supabase.from('profiles').update({
+                billing_cycle: cycle, asaas_payment_link_id: link.id, asaas_payment_link_url: link.url, checkout_sent_at: new Date().toISOString(),
+              }).eq('id', userId)
+              if (lkErr) { console.error('[ELOS] ===ERRO_SALVAR_LINK===', JSON.stringify(lkErr)); link = null }
             }
             if (!link) {
               await replyToUser('Não consegui gerar o link de pagamento agora. Tenta de novo em alguns minutos, por favor.')
               return ok({ action: 'choose_plan', error: 'link_failed' })
             }
+            const how = method === 'PIX'
+              ? 'Na página você preenche seus dados e paga com Pix. A cada renovação, você recebe um novo QR Code do Pix para pagar.'
+              : 'Na página você preenche seus dados e o cartão. A renovação é automática no cartão, sem você precisar fazer nada.'
+            const otherMethod = method === 'PIX' ? 'cartão' : 'pix'
             await replyToUser(
-              `Plano ${plan.label}: ${plan.text}.\n\n${link.url}\n\n` +
-              `Na página você escolhe Pix ou cartão e preenche seus dados. Assim que o pagamento confirmar, eu aviso aqui.\n\n` +
+              `Plano ${plan.label}: ${plan.text}, pagando no ${method === 'PIX' ? 'Pix' : 'cartão'}.\n\n${link.url}\n\n` +
+              `${how} Assim que o pagamento confirmar, eu aviso aqui.\n\n` +
               `Pode cancelar quando quiser, por aqui mesmo. Nos primeiros 7 dias depois da compra, devolvo o valor por inteiro.\n\n` +
-              `Se preferir o outro plano, é só me dizer *${cycle === 'YEARLY' ? 'mensal' : 'anual'}*.`)
-            return ok({ action: 'choose_plan', cycle })
+              `Para trocar, é só me dizer *${otherMethod}* ou o outro plano (*${cycle === 'YEARLY' ? 'mensal' : 'anual'}*).`)
+            return ok({ action: 'choose_plan', cycle, method })
+          }
+
+          const blockedByExisting = async () => {
+            await sendOwner(`Elos: ${who} pediu um link de pagamento, mas já tem assinatura no Asaas (${status}). Confere a cobrança em aberto.`)
+            await replyToUser('Você já tem uma assinatura, e o último pagamento ainda não foi identificado. O Asaas envia a cobrança por e-mail e SMS. Se já pagou, me avise que eu confiro.')
+            return ok({ action: 'choose_plan', has_subscription: true })
+          }
+
+          // (c1) resposta "pix" / "cartao" a uma pergunta pendente (vale 10 min)
+          if (methodOnly && status !== 'founder' && !subscribed) {
+            const since = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+            const { data: pp } = await supabase.from('processed_messages').select('msg_key')
+              .like('msg_key', `pickpay:${userId}:%`).gte('created_at', since).order('created_at', { ascending: false }).limit(1)
+            if (pp && pp.length > 0) {
+              const pendCycle = String(pp[0].msg_key).split(':')[2] === 'YEARLY' ? 'YEARLY' : 'MONTHLY'
+              await supabase.from('processed_messages').delete().like('msg_key', `pickpay:${userId}:%`)
+              if (bp.asaas_subscription_id && (status === 'past_due' || status === 'active')) return await blockedByExisting()
+              return await sendLink(pendCycle as Cycle, toMethod(methodOnly[1]))
+            }
+          }
+
+          // (c2) escolha do plano
+          if (planMatch && status !== 'founder' && !subscribed) {
+            if (bp.asaas_subscription_id && (status === 'past_due' || status === 'active')) return await blockedByExisting()
+            const cycle: Cycle = planMatch[1] === 'anual' ? 'YEARLY' : 'MONTHLY'
+            if (planMatch[2]) return await sendLink(cycle, toMethod(planMatch[2]))
+            // sem forma de pagamento: pergunta
+            await supabase.from('processed_messages').delete().like('msg_key', `pickpay:${userId}:%`)
+            await supabase.from('processed_messages').insert({ msg_key: `pickpay:${userId}:${cycle}` })
+            await replyToUser(
+              `Plano ${PLANS[cycle].label}: ${PLANS[cycle].text}.\n\nComo você prefere pagar? Responda *pix* ou *cartão*.\n\n` +
+              `No cartão, a renovação é automática. No Pix, você recebe um novo QR Code a cada renovação.`)
+            return ok({ action: 'choose_plan', ask_method: true, cycle })
           }
 
           // (d) porteiro: sem acesso, so responde com o caminho para assinar (no maximo uma vez a cada 30 min)

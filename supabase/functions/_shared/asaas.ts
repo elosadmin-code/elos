@@ -29,14 +29,17 @@ async function call(method: string, path: string, body?: unknown): Promise<{ ok:
   }
 }
 
-// Link de assinatura hospedado pelo Asaas: a pessoa escolhe Pix, boleto ou cartao e preenche os proprios dados la.
-export async function createSubscriptionLink(cycle: Cycle): Promise<{ id: string; url: string } | null> {
+export type PayMethod = 'PIX' | 'CREDIT_CARD'
+
+// Link de assinatura hospedado pelo Asaas: a pessoa preenche os proprios dados la.
+// Forma de pagamento fixa (Pix ou cartao), sem boleto.
+export async function createSubscriptionLink(cycle: Cycle, method: PayMethod): Promise<{ id: string; url: string } | null> {
   const plan = PLANS[cycle]
   const r = await call('POST', '/paymentLinks', {
     name: `Elos ${plan.label}`,
     description: `Assinatura ${plan.label} do Elos: ${plan.text}. Cancele quando quiser pelo WhatsApp.`,
     value: plan.value,
-    billingType: 'UNDEFINED',
+    billingType: method,
     chargeType: 'RECURRENT',
     subscriptionCycle: plan.cycle,
     dueDateLimitDays: 3,
