@@ -413,6 +413,8 @@ serve(async (req) => {
         const { count: cAll } = await supabase.from('profiles').select('id', { count: 'exact', head: true })
         if ((c24 ?? 0) >= capDay || (cAll ?? 0) >= capTotal) {
           console.warn('[ELOS] ===TETO_CONVITES===', c24, cAll)
+          // guarda o telefone na fila de espera (o aviso de que abriu vaga depende disso)
+          try { await supabase.from('invite_waitlist').upsert({ phone: fullPhone, source: 'cap' }, { onConflict: 'phone', ignoreDuplicates: true }) } catch (_e) { /* fila e best effort */ }
           const day2 = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10)
           if (await claimMessage(`cap:${fullPhone}:${day2}`)) {
             await sendOmniTo('Oi! Aqui é o Elos. As vagas deste convite estão preenchidas por agora. Assim que abrir mais, eu te aviso.')
