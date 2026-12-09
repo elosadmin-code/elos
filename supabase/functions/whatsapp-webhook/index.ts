@@ -611,6 +611,72 @@ serve(async (req) => {
           }
           const who = bp.full_name || `final ${String(bp.whatsapp_number ?? '').slice(-4)}`
 
+          // (z) LGPD: "apagar meus dados". Pede confirmacao forte (APAGAR TUDO, vale 10 min) e depois
+          // cancela a cobranca, apaga tudo da pessoa e remove o cadastro. Nao tem volta.
+          {
+            const since = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+            const { data: pe } = await supabase.from('processed_messages').select('msg_key')
+              .eq('msg_key', `erase:${userId}`).gte('created_at', since).limit(1)
+            if (pe && pe.length > 0) {
+              const confirmed = /^(confirmo )?apagar (tudo|meus dados)( mesmo)?$/.test(nb)
+              const declined = classifyYesNo(nb) === 'no'
+              if (declined) {
+                await supabase.from('processed_messages').delete().eq('msg_key', `erase:${userId}`)
+                await replyToUser('Ok, não apaguei nada. Seus dados continuam como estavam.')
+                return ok({ action: 'erase_data', cancelled: true })
+              }
+              if (confirmed) {
+                await supabase.from('processed_messages').delete().eq('msg_key', `erase:${userId}`)
+                if (bp.asaas_subscription_id && status !== 'canceled') {
+                  const okSub = await cancelSubscription(bp.asaas_subscription_id)
+                  if (!okSub) {
+                    await sendOwner(`Elos: ${who} pediu para apagar os dados mas não consegui cancelar a assinatura no Asaas. Nada foi apagado. Confere no Asaas.`)
+                    await replyToUser('Recebi o seu pedido, mas não consegui concluir agora e nada foi apagado. Já avisei o time e vamos resolver.')
+                    return ok({ action: 'erase_data', error: 'asaas_failed' })
+                  }
+                }
+                if (bp.asaas_payment_link_id) { try { await deactivateLink(bp.asaas_payment_link_id) } catch (_e) { /* link ja pode estar inativo */ } }
+                const steps: Array<[string, any]> = [
+                  ['contact_history', supabase.from('contact_history').delete().eq('user_id', userId)],
+                  ['interactions', supabase.from('interactions').delete().eq('user_id', userId)],
+                  ['cadences', supabase.from('cadences').delete().eq('user_id', userId)],
+                  ['agenda_items', supabase.from('agenda_items').delete().eq('user_id', userId)],
+                  ['whatsapp_messages', supabase.from('whatsapp_messages').delete().eq('user_id', userId)],
+                  ['contacts', supabase.from('contacts').delete().eq('user_id', userId)],
+                  ['llm_usage', supabase.from('llm_usage').delete().eq('user_id', userId)],
+                  ['billing_events', supabase.from('billing_events').update({ user_id: null }).eq('user_id', userId)],
+                  ['processed_messages', supabase.from('processed_messages').delete().like('msg_key', `%${userId}%`)],
+                ]
+                const failed: string[] = []
+                for (const [name, q] of steps) {
+                  const { error } = await q
+                  if (error) { failed.push(name); console.error('[ELOS] ===ERRO_APAGAR===', name, JSON.stringify(error)) }
+                }
+                if (failed.length === 0) {
+                  const { error: pe2 } = await supabase.from('profiles').delete().eq('id', userId)
+                  if (pe2) failed.push('profiles')
+                  else { try { await supabase.auth.admin.deleteUser(userId) } catch (_e) { /* o perfil ja saiu */ } }
+                }
+                if (failed.length > 0) {
+                  await sendOwner(`Elos: ${who} pediu para apagar os dados e falhou em: ${failed.join(', ')}. Confere no Supabase.`)
+                  await replyToUser('Apaguei o que consegui, mas uma parte não saiu. Já avisei o time e vamos concluir.')
+                  return ok({ action: 'erase_data', error: 'partial', failed })
+                }
+                await replyToUser('Pronto. Apaguei todos os seus dados do Elos: contatos, anotações, lembretes e o seu cadastro. Se tinha assinatura, ela foi cancelada e nada mais será cobrado. Se quiser voltar um dia, é só pedir um novo convite.')
+                await sendOwner(`Elos: ${who} apagou todos os dados (LGPD). Se tinha pagamento, confere reembolso no Asaas.`)
+                return ok({ action: 'erase_data', erased: true })
+              }
+              // qualquer outro texto: segue o fluxo normal
+            }
+            const wantsErase = /\b(apagar|apague|excluir|exclua|deletar|delete|remover|remova|eliminar)\b/.test(nb) && /\b(meus dados|minha conta|meu cadastro|todos os meus dados)\b/.test(nb)
+            if (wantsErase) {
+              await supabase.from('processed_messages').delete().eq('msg_key', `erase:${userId}`)
+              await supabase.from('processed_messages').insert({ msg_key: `erase:${userId}` })
+              await replyToUser(`Tem certeza? Vou apagar *tudo*: seus contatos, anotações, lembretes e o seu cadastro. Se tiver assinatura, ela será cancelada. Isso não tem volta.\n\nPara confirmar, responda *APAGAR TUDO* (vale por 10 minutos). Para desistir, responda *NÃO*.`)
+              return ok({ action: 'erase_data', ask: true })
+            }
+          }
+
           if (status === 'trialing' && !access.ok) {
             await supabase.from('profiles').update({ subscription_status: 'expired' }).eq('id', userId)
           }
