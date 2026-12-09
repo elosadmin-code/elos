@@ -67,8 +67,8 @@ const reaisFmt = (v: number) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`
 serve(async (req) => {
   if (req.method !== 'POST') return json({ ok: true })
 
-  const expected = Deno.env.get('ASAAS_WEBHOOK_TOKEN') || ''
-  const got = req.headers.get('asaas-access-token') || ''
+  const expected = (Deno.env.get('ASAAS_WEBHOOK_TOKEN') || '').trim()
+  const got = (req.headers.get('asaas-access-token') || '').trim()
   if (!expected || !safeEqual(expected, got)) {
     console.warn('[ELOS-ASAAS] token ausente ou invalido, ignorando')
     return json({ error: 'unauthorized' }, 401)
