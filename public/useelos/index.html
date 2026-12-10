@@ -15,7 +15,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&family=Syne:wght@500;600;700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
 <style>
   :root {
     --bg: #0F1A14;
@@ -36,7 +36,7 @@
     font-family: 'Outfit', system-ui, sans-serif; font-size: 17px; line-height: 1.6;
     -webkit-font-smoothing: antialiased;
   }
-  h1, h2, h3 { font-family: 'Syne', 'Outfit', system-ui, sans-serif; color: var(--title); margin: 0; text-wrap: balance; }
+  h1, h2, h3 { font-family: 'Plus Jakarta Sans', 'Outfit', system-ui, sans-serif; color: var(--title); margin: 0; text-wrap: balance; }
   p { margin: 0; }
   a { color: inherit; }
   .wrap { width: 100%; max-width: 1120px; margin: 0 auto; padding-inline: clamp(20px, 4vw, 40px); }
@@ -70,7 +70,7 @@
   /* exemplo de conversa */
   .chat { background: var(--surface); border: 1px solid var(--border); border-radius: 22px; padding: 20px; box-shadow: 0 30px 80px rgba(0,0,0,.35); }
   .chat-head { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 18px; }
-  .avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--bg); border: 1px solid var(--accent); display: grid; place-items: center; font-family: 'Syne', sans-serif; font-weight: 600; color: var(--accent); font-size: 18px; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--bg); border: 1px solid var(--accent); display: grid; place-items: center; font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 600; color: var(--accent); font-size: 18px; }
   .chat-head b { display: block; color: var(--title); font-weight: 500; line-height: 1.2; }
   .chat-head span { font-size: 13px; color: var(--muted); }
   .chat-head em { margin-left: auto; font-style: normal; font-size: 11.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; }
@@ -94,12 +94,12 @@
 
   .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; list-style: none; margin: 0; padding: 0; }
   .steps li { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 28px 26px; }
-  .steps b { display: block; font-family: 'Syne', sans-serif; font-size: 34px; font-weight: 600; color: var(--accent); line-height: 1; margin-bottom: 18px; }
+  .steps b { display: block; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 34px; font-weight: 600; color: var(--accent); line-height: 1; margin-bottom: 18px; }
   .steps h3 { font-size: 20px; font-weight: 600; line-height: 1.25; margin-bottom: 10px; }
   .steps p { color: var(--muted); font-size: 16px; }
 
   .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 72px); align-items: start; }
-  .quote { font-family: 'Syne', sans-serif; font-size: clamp(22px, 2.5vw, 30px); line-height: 1.35; color: var(--title); font-weight: 500; margin: 0 0 22px; text-wrap: balance; }
+  .quote { font-family: 'Plus Jakarta Sans', sans-serif; font-size: clamp(22px, 2.5vw, 30px); line-height: 1.35; color: var(--title); font-weight: 500; margin: 0 0 22px; text-wrap: balance; }
   .quote-by { color: var(--muted); font-size: 15px; }
   .quote-by b { color: var(--body); font-weight: 500; }
   .quote-wrap { border-left: 2px solid var(--accent); padding-left: clamp(18px, 2.4vw, 32px); }
@@ -108,8 +108,9 @@
   .free { display: inline-block; font-size: 12.5px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; color: var(--on-accent); background: var(--accent); border-radius: 999px; padding: 5px 12px; margin-bottom: 22px; }
   .plans { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 22px; }
   .plan { border: 1px solid var(--border); border-radius: 14px; padding: 18px; background: var(--bg); }
+  .plan.gold { border-color: var(--accent); }
   .plan span { display: block; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
-  .plan strong { display: block; font-family: 'Syne', sans-serif; font-size: 30px; font-weight: 600; color: var(--title); line-height: 1.1; }
+  .plan strong { display: block; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 30px; font-weight: 600; color: var(--title); line-height: 1.1; }
   .plan strong small { font-family: 'Outfit', sans-serif; font-size: 14px; font-weight: 400; color: var(--muted); }
   .plan em { display: block; font-style: normal; font-size: 14px; color: var(--accent); margin-top: 6px; }
   .price ul { list-style: none; margin: 0 0 26px; padding: 0; display: grid; gap: 10px; font-size: 16px; }
@@ -221,14 +222,13 @@
       <div class="price" id="preco">
         <span class="free">7 dias grátis</span>
         <div class="plans">
+          <div class="plan gold"><span>Anual</span><strong>R$ 577<small> /ano</small></strong><em>R$ 48 por mês</em></div>
           <div class="plan"><span>Mensal</span><strong>R$ 57<small> /mês</small></strong></div>
-          <div class="plan"><span>Anual</span><strong>R$ 577<small> /ano</small></strong><em>cerca de R$ 48 por mês</em></div>
         </div>
         <ul>
           <li>Sem cartão para começar</li>
           <li>Depois dos 7 dias, o link de pagamento chega no próprio WhatsApp</li>
           <li>Pix ou cartão de crédito</li>
-          <li>Cancele quando quiser, pelo WhatsApp</li>
         </ul>
         <a class="btn" href="https://wa.me/5511910988988?text=Oi!%20Quero%20entrar%20no%20Elos.%20Convite%3A%20useelos">Entrar com meu convite</a>
       </div>
@@ -238,25 +238,37 @@
   <section>
     <div class="wrap">
       <div class="sec-head">
-        <p class="eyebrow">Perguntas</p>
+        <p class="eyebrow">FAQ</p>
         <h2>O que mais perguntam antes de entrar.</h2>
       </div>
       <div class="faq">
         <details>
           <summary>Preciso baixar algum aplicativo?</summary>
-          <p>Não. O Elos funciona inteiro no WhatsApp: sem app para baixar e sem cadastro para preencher. Existe um painel opcional para consultar seus contatos, mas você não precisa dele.</p>
+          <p>Não. Você não baixa nada e não cria cadastro: basta mandar uma mensagem no WhatsApp para o Elos. Tudo o que você registra também aparece no dashboard, uma tela no navegador para consultar e editar seus contatos quando quiser.</p>
         </details>
         <details>
-          <summary>Como eu cancelo?</summary>
-          <p>É só mandar uma mensagem para o Elos pedindo para cancelar. Se já tiver pago, você continua com acesso até o fim do período pago.</p>
+          <summary>Como funciona o teste grátis?</summary>
+          <p>Seu convite inclui 7 dias grátis, sem cartão. Você usa o Elos normalmente e, antes de o teste terminar, o link de pagamento chega no próprio WhatsApp, por Pix ou cartão.</p>
+        </details>
+        <details>
+          <summary>O Elos lê minhas conversas ou fala com meus contatos?</summary>
+          <p>Nenhum dos dois. O Elos é um número à parte: só recebe o que você manda para ele e só conversa com você. As mensagens sugeridas chegam para você revisar e enviar, do seu jeito.</p>
+        </details>
+        <details>
+          <summary>A inteligência artificial pode errar?</summary>
+          <p>Pode, como qualquer IA, principalmente com nomes e datas ditos rápido. Por isso o Elos mostra o que registrou logo depois do seu áudio, e você corrige por mensagem mesmo, por exemplo: &ldquo;o Marcos é da Alfa, não da Alpha&rdquo;.</p>
         </details>
         <details>
           <summary>E se eu não gostar? Tem reembolso?</summary>
-          <p>Tem. Nos primeiros 7 dias após o pagamento, o valor é devolvido por inteiro, pela mesma forma de pagamento. No plano anual, depois desse prazo, o reembolso é proporcional ao tempo que falta.</p>
+          <p>Tem. Nos 7 dias seguintes à primeira cobrança, o valor volta por inteiro, pela mesma forma de pagamento. No plano anual, depois desse prazo, devolvemos a parte proporcional ao tempo que falta.</p>
         </details>
         <details>
-          <summary>O que acontece com os contatos que eu cadastro?</summary>
-          <p>Eles são seus. O Elos usa essas informações só para te atender. Para apagar tudo, é só mandar &ldquo;apagar meus dados&rdquo; no WhatsApp e confirmar.</p>
+          <summary>Como eu cancelo?</summary>
+          <p>O Elos nasceu para ser simples do começo ao fim, inclusive para sair. Assinar é um link no WhatsApp e cancelar é uma mensagem: é só pedir para cancelar, sem formulário e sem ligação. Seu acesso continua até o fim do período já pago.</p>
+        </details>
+        <details>
+          <summary>Meus dados estão seguros? Posso apagar tudo?</summary>
+          <p>Os contatos que você registra são seus. O Elos usa essas informações apenas para te atender, não vende nada a ninguém e não usa o que você manda para treinar inteligência artificial. Para sair, mande &ldquo;apagar meus dados&rdquo; no WhatsApp e confirme: removemos tudo na hora.</p>
         </details>
         <details>
           <summary>Por que é só por convite?</summary>
