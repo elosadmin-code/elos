@@ -498,6 +498,45 @@ serve(async (req) => {
       }
     }
 
+    // Comando "painel" (e sinonimos): envia um link de acesso unico ao painel, sem senha.
+    {
+      const sq2 = (v: string) => v.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '')
+      const PANEL_CMDS = ['painel', 'dash', 'dashboard', 'app', 'acesso', 'link', 'meupainel', 'paineldocontrole', 'painelelos', 'entrar']
+      if (messageText.trim().length <= 30 && PANEL_CMDS.includes(sq2(messageText))) {
+        const secret = Deno.env.get('ZAPI_SECRET_KEY') || ''
+        const sendNow = async (text: string) => {
+          if (!channelId || !secret || isElosLine(fullPhone)) return
+          try {
+            await fetch(`https://api.omni.z-api.io/v1/channels/${channelId}/messages`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${secret}` },
+              body: JSON.stringify({ recipient: { identifier: fullPhone }, content: { type: 'TEXT', body: { message: text } } }),
+            })
+          } catch (_e) { /* envio e best effort */ }
+        }
+        try {
+          const appUrl = Deno.env.get('APP_URL') || 'https://app.useelos.com'
+          const { data: au } = await supabase.auth.admin.getUserById(userId)
+          let email = au?.user?.email || ''
+          if (!email) {
+            // contas criadas so com telefone ganham um e-mail interno, so para o link de acesso funcionar
+            email = `wa${fullPhone}@whatsapp.elos.invalid`
+            const { error: uErr } = await supabase.auth.admin.updateUserById(userId, { email, email_confirm: true })
+            if (uErr) throw uErr
+          }
+          const { data: lk, error: lErr } = await supabase.auth.admin.generateLink({ type: 'magiclink', email })
+          const th = lk?.properties?.hashed_token
+          if (lErr || !th) throw lErr || new Error('sem token')
+          console.log('[ELOS] ===LINK_PAINEL=== userId:', userId)
+          await sendNow(`Aqui está o seu acesso ao painel:\n\n${appUrl}/?th=${encodeURIComponent(th)}\n\nO link vale por uma hora e só funciona uma vez. Se precisar de outro, é só me mandar "painel" de novo.`)
+        } catch (e) {
+          console.error('[ELOS] ===ERRO_LINK_PAINEL===', JSON.stringify(e)?.slice(0, 300))
+          await sendNow('Não consegui gerar o seu link agora. Tenta de novo em alguns minutos.')
+        }
+        return ok({ action: 'panel_link', userId })
+      }
+    }
+
     // Registro de gasto por chamada de IA (tokens) e freio diario por usuario e global
     const logUsage = async (fn: string, model: string, usage: any): Promise<void> => {
       try {

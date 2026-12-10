@@ -15,17 +15,28 @@ export default function App() {
   const [contacts, setContacts] = useState([])
   const [contactsLoading, setContactsLoading] = useState(true)
   const [selectedContact, setSelectedContact] = useState(null)
+  const [linkError, setLinkError] = useState(false)
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    async function init() {
+      // link de acesso enviado pelo Elos no WhatsApp (uso unico)
+      const th = new URLSearchParams(window.location.search).get('th')
+      if (th) {
+        window.history.replaceState({}, '', window.location.pathname)
+        const { error } = await supabase.auth.verifyOtp({ token_hash: th, type: 'magiclink' })
+        if (error) setLinkError(true)
+      }
+      const { data: { session } } = await supabase.auth.getSession()
       setSession(session)
       if (session) loadContacts()
       else setContactsLoading(false)
-    })
+    }
+    init()
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session)
-      if (!session) {
+      if (session) loadContacts()
+      else {
         setContacts([])
         setContactsLoading(false)
       }
@@ -58,7 +69,7 @@ export default function App() {
   }
 
   if (!session) {
-    return <Login />
+    return <Login linkError={linkError} />
   }
 
   return (

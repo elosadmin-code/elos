@@ -2,8 +2,7 @@ import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 import './Login.css'
 
-export default function Login() {
-  const [mode, setMode] = useState('login')
+export default function Login({ linkError = false }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -17,14 +16,8 @@ export default function Login() {
     setMessage('')
 
     try {
-      if (mode === 'login') {
-        const { error } = await supabase.auth.signInWithPassword({ email, password })
-        if (error) setError(translateError(error.message))
-      } else {
-        const { error } = await supabase.auth.signUp({ email, password })
-        if (error) setError(translateError(error.message))
-        else setMessage('Conta criada! Verifique seu email para confirmar o cadastro antes de entrar.')
-      }
+      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      if (error) setError(translateError(error.message))
     } catch {
       setError('Erro inesperado. Tente novamente.')
     } finally {
@@ -38,12 +31,6 @@ export default function Login() {
     if (msg.includes('User already registered')) return 'Esse email já está cadastrado.'
     if (msg.includes('Password should be at least')) return 'A senha precisa ter pelo menos 6 caracteres.'
     return msg
-  }
-
-  function switchMode(next) {
-    setMode(next)
-    setError('')
-    setMessage('')
   }
 
   return (
@@ -74,28 +61,21 @@ export default function Login() {
             placeholder="Senha"
             value={password}
             onChange={e => setPassword(e.target.value)}
-            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+            autoComplete="current-password"
             required
           />
 
+          {linkError && <p className="login-error">Esse link expirou ou já foi usado. Mande <strong>painel</strong> de novo para o Elos.</p>}
           {error && <p className="login-error">{error}</p>}
           {message && <p className="login-success">{message}</p>}
 
           <button className="login-btn" type="submit" disabled={loading}>
-            {loading ? 'Aguarde...' : mode === 'login' ? 'Entrar' : 'Criar conta'}
+            {loading ? 'Aguarde...' : 'Entrar'}
           </button>
         </form>
 
         <p className="login-switch">
-          {mode === 'login' ? (
-            <>Não tem conta?{' '}
-              <button type="button" onClick={() => switchMode('signup')}>Criar conta</button>
-            </>
-          ) : (
-            <>Já tem conta?{' '}
-              <button type="button" onClick={() => switchMode('login')}>Entrar</button>
-            </>
-          )}
+          Sem senha? Mande <strong>painel</strong> para o Elos no WhatsApp e receba seu link de acesso.
         </p>
       </div>
     </div>
