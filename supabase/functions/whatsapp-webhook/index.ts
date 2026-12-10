@@ -380,7 +380,7 @@ serve(async (req) => {
       const codes = (Deno.env.get('INVITE_CODES') || 'useelos').split(',').map((c) => squash(c)).filter(Boolean)
       const typed = squash(messageText)
       // codigo de fundador: acesso gratis para sempre, fora do teto de vagas. Troque via FOUNDER_CODES.
-      const founderCodes = (Deno.env.get('FOUNDER_CODES') || 'fundadorelos26').split(',').map((c) => squash(c)).filter(Boolean)
+      const founderCodes = (Deno.env.get('FOUNDER_CODES') || 'fundadorelos').split(',').map((c) => squash(c)).filter(Boolean)
       const isFounderInvite = founderCodes.some((c) => typed.includes(c))
       const validCode = isFounderInvite || codes.some((c) => typed.includes(c))
 
@@ -473,6 +473,31 @@ serve(async (req) => {
     }
 
     const userId = profile.id
+
+    // Quem ja tem conta e manda o codigo de fundador (mensagem curta) passa a ser fundador.
+    {
+      const sq = (v: string) => v.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '')
+      const fcodes = (Deno.env.get('FOUNDER_CODES') || 'fundadorelos').split(',').map((c) => sq(c)).filter(Boolean)
+      if (messageText.trim().length <= 60 && fcodes.some((c) => sq(messageText).includes(c))) {
+        const { data: cur } = await supabase.from('profiles').select('subscription_status').eq('id', userId).maybeSingle()
+        if (cur && cur.subscription_status !== 'founder') {
+          await supabase.from('profiles').update({ subscription_status: 'founder' }).eq('id', userId)
+          console.log('[ELOS] ===PROMOVIDO_FUNDADOR===', userId)
+          const secret = Deno.env.get('ZAPI_SECRET_KEY') || ''
+          if (channelId && secret && !isElosLine(fullPhone)) {
+            try {
+              await fetch(`https://api.omni.z-api.io/v1/channels/${channelId}/messages`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${secret}` },
+                body: JSON.stringify({ recipient: { identifier: fullPhone }, content: { type: 'TEXT', body: { message: 'Pronto! Você agora é fundador do Elos, com acesso liberado, sem cobrança. Pode seguir usando normalmente.' } } }),
+              })
+            } catch (_e) { /* aviso e best effort */ }
+          }
+          return ok({ action: 'promoted_founder', userId })
+        }
+      }
+    }
+
     // Registro de gasto por chamada de IA (tokens) e freio diario por usuario e global
     const logUsage = async (fn: string, model: string, usage: any): Promise<void> => {
       try {
