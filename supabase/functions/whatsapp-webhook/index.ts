@@ -466,7 +466,8 @@ serve(async (req) => {
         (isFounderInvite
           ? `Você entrou como fundador do Elos, com acesso liberado, sem cobrança.\n\n`
           : `Você tem 7 dias grátis para testar, sem cartão. Depois, é só escolher o plano mensal ou anual por aqui mesmo.\n\n`) +
-        `Seus contatos e anotações ficam guardados só para o Elos funcionar, e são seus. Para apagar ou tirar seus dados, é só me pedir por aqui. Ao continuar, você concorda com isso.\n\n` +
+        `Seus contatos e anotações ficam guardados só para o Elos funcionar, e são seus. Para apagar ou tirar seus dados, é só me pedir por aqui. Ao continuar, você concorda com os Termos de Uso (useelos.com/termos) e com a Política de Privacidade (useelos.com/privacidade).\n\n` +
+        `Para abrir o painel no navegador, é só me mandar "painel".\n\n` +
         `Já pode mandar o primeiro contato.`
       )
       return ok({ action: 'signup', userId: newUserId })
@@ -1489,6 +1490,45 @@ serve(async (req) => {
           if (p.contact_role && !c.role) enrichFields.role = p.contact_role
           if (p.contact_company && !c.company) enrichFields.company = p.contact_company
           if (Object.keys(enrichFields).length > 0) await supabase.from('contacts').update(enrichFields).eq('id', c.id)
+        }
+      }
+
+      // Nome + empresa: "Igor Lufema" quando ja existe "Igor Meyer" da empresa Lufema (ou o contrario) e a mesma pessoa
+      if (!contactId && p.contact_name) {
+        const nk4 = (v: any): string => keyOf(String(v ?? '')).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
+        const STOP = new Set(['da', 'de', 'do', 'das', 'dos', 'e', 'ltda', 'sa', 'me', 'epp'])
+        const toks = (v: any): string[] => nk4(v).split(' ').filter((w) => w && !STOP.has(w))
+        const nt = toks(p.contact_name)
+        if (nt.length >= 2) {
+          const { data: allQ } = await supabase.from('contacts').select('id, name, role, company')
+            .eq('user_id', userId).order('created_at', { ascending: false }).limit(2000)
+          const sameW4 = (a: string, b: string): boolean => a === b || phon(a) === phon(b)
+          const loose = (a: string, b: string): boolean => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)))
+          const newCo = toks(p.contact_company)
+          const nameRest = nt.slice(1)
+          const hits = (allQ ?? []).filter((x: any) => {
+            const xn = toks(x.name); const xc = toks(x.company)
+            if (xn.length === 0 || !sameW4(nt[0], xn[0])) return false
+            const xRest = xn.slice(1)
+            // caso A: o sobrenome dito e, na verdade, a empresa do contato que ja existe
+            const caseA = xc.length > 0 && nameRest.length > 0 && !nameRest.every((w) => xn.some((y) => loose(w, y)))
+              && nameRest.every((w) => xc.some((y) => loose(w, y)))
+            // caso B: o contato que ja existe tem a empresa no lugar do sobrenome
+            const caseB = newCo.length > 0 && xRest.length > 0 && !xRest.every((w) => nt.some((y) => loose(w, y)))
+              && xRest.every((w) => newCo.some((y) => loose(w, y)))
+            return caseA || caseB
+          })
+          if (hits.length === 1) {
+            console.log('[ELOS] ===NOME_EMPRESA_MESMA_PESSOA===')
+            contactId = hits[0].id
+            p.contact_name = hits[0].name
+            const enrichF: any = {}
+            if (p.contact_role && !hits[0].role) enrichF.role = p.contact_role
+            if (p.contact_company && !hits[0].company) enrichF.company = p.contact_company
+            if (Object.keys(enrichF).length > 0) await supabase.from('contacts').update(enrichF).eq('id', hits[0].id)
+          } else if (hits.length > 1) {
+            return { reply: await askWhich(String(p.contact_name), hits, p) }
+          }
         }
       }
 
