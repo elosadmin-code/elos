@@ -17,5 +17,22 @@
         }
       ]
     }
+  ],
+  "redirects": [
+    {
+      "source": "/entrar",
+      "destination": "https://wa.me/5511910988988?text=Oi!%20Quero%20entrar%20no%20Elos.%20Convite%3A%20useelos",
+      "permanent": false
+    },
+    {
+      "source": "/fundador",
+      "destination": "https://wa.me/5511910988988?text=Oi!%20Quero%20entrar%20no%20Elos.%20Convite%3A%20fundadorelos",
+      "permanent": false
+    },
+    {
+      "source": "/convite/:code",
+      "destination": "https://wa.me/5511910988988?text=Oi!%20Quero%20entrar%20no%20Elos.%20Convite%3A%20:code",
+      "permanent": false
+    }
   ]
 }

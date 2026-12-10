@@ -120,6 +120,20 @@ serve(async (req) => {
   let failed = 0
   let skipped = 0
 
+  // Fila de espera: se abriu vaga (teto total menos perfis existentes), avisa quem esta esperando
+  try {
+    const capTotal = Number(Deno.env.get('INVITE_MAX_TOTAL') || 60)
+    const { count: cAll } = await supabase.from('profiles').select('id', { count: 'exact', head: true })
+    const free = capTotal - (cAll ?? 0)
+    if (free > 0) {
+      const { data: wl } = await supabase.from('invite_waitlist').select('phone').is('notified_at', null).order('created_at', { ascending: true }).limit(Math.min(free, 10))
+      for (const w of wl ?? []) {
+        const okSend = await sendWhatsApp(w.phone as string, 'Oi! Aqui é o Elos. Abriu uma vaga para você. Para entrar, é só tocar neste link e enviar a mensagem que já vem escrita:\n\nhttps://useelos.com/entrar\n\nVocê começa com 7 dias grátis, sem cartão.')
+        if (okSend) await supabase.from('invite_waitlist').update({ notified_at: new Date().toISOString() }).eq('phone', w.phone as string)
+      }
+    }
+  } catch (e) { console.error('[ELOS-DIGEST] fila de espera:', String(e)) }
+
   try {
     const { data: profiles, error: pErr } = await supabase
       .from('profiles')

@@ -382,7 +382,16 @@ serve(async (req) => {
       // codigo de fundador: acesso gratis para sempre, fora do teto de vagas. Troque via FOUNDER_CODES.
       const founderCodes = (Deno.env.get('FOUNDER_CODES') || 'fundadorelos').split(',').map((c) => squash(c)).filter(Boolean)
       const isFounderInvite = founderCodes.some((c) => typed.includes(c))
-      const validCode = isFounderInvite || codes.some((c) => typed.includes(c))
+      // convite pessoal: codigo "elos" + 5 caracteres, gerado para cada usuario (comando "convidar")
+      let inviter: { id: string; whatsapp_number: string | null; invites_left: number } | null = null
+      if (!isFounderInvite) {
+        const m = typed.match(/elos[a-hjkmnp-z2-9]{5}/)
+        if (m) {
+          const { data: inv } = await supabase.from('profiles').select('id, whatsapp_number, invites_left').eq('invite_code', m[0]).maybeSingle()
+          if (inv && (inv.invites_left ?? 0) > 0) inviter = inv as any
+        }
+      }
+      const validCode = isFounderInvite || !!inviter || codes.some((c) => typed.includes(c))
 
       const sendOmniTo = async (text: string): Promise<boolean> => {
         const secret = Deno.env.get('ZAPI_SECRET_KEY') || ''
@@ -414,7 +423,7 @@ serve(async (req) => {
         const since24 = new Date(Date.now() - 24 * 3600000).toISOString()
         const { count: c24 } = await supabase.from('profiles').select('id', { count: 'exact', head: true }).gte('created_at', since24)
         const { count: cAll } = await supabase.from('profiles').select('id', { count: 'exact', head: true })
-        if ((c24 ?? 0) >= capDay || (cAll ?? 0) >= capTotal) {
+        if (((c24 ?? 0) >= capDay && !inviter) || (cAll ?? 0) >= capTotal) {
           console.warn('[ELOS] ===TETO_CONVITES===', c24, cAll)
           // guarda o telefone na fila de espera (o aviso de que abriu vaga depende disso)
           try { await supabase.from('invite_waitlist').upsert({ phone: fullPhone, source: 'cap' }, { onConflict: 'phone', ignoreDuplicates: true }) } catch (_e) { /* fila e best effort */ }
@@ -443,7 +452,10 @@ serve(async (req) => {
       }
 
       if (newUserId) {
-        const { error: pErr } = await supabase.from('profiles').upsert(isFounderInvite ? { id: newUserId, whatsapp_number: fullPhone, subscription_status: 'founder' } : { id: newUserId, whatsapp_number: fullPhone }, { onConflict: 'id' })
+        const base: any = { id: newUserId, whatsapp_number: fullPhone }
+        if (isFounderInvite) base.subscription_status = 'founder'
+        if (inviter) base.invited_by = inviter.id
+        const { error: pErr } = await supabase.from('profiles').upsert(base, { onConflict: 'id' })
         if (pErr) {
           console.error('[ELOS] ===ERRO_CRIAR_PERFIL===', JSON.stringify(pErr))
           await supabase.auth.admin.deleteUser(newUserId)
@@ -458,6 +470,21 @@ serve(async (req) => {
       }
 
       console.log('[ELOS] ===CADASTRO_WHATSAPP_OK=== userId:', newUserId, 'phone:', fullPhone)
+      if (inviter) {
+        try {
+          const left = Math.max(0, (inviter.invites_left ?? 1) - 1)
+          await supabase.from('profiles').update({ invites_left: left }).eq('id', inviter.id)
+          const secretI = Deno.env.get('ZAPI_SECRET_KEY') || ''
+          const dest = (inviter.whatsapp_number || '').replace(/\D/g, '')
+          if (channelId && secretI && dest && !isElosLine(dest)) {
+            await fetch(`https://api.omni.z-api.io/v1/channels/${channelId}/messages`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${secretI}` },
+              body: JSON.stringify({ recipient: { identifier: dest.startsWith('55') ? dest : `55${dest}` }, content: { type: 'TEXT', body: { message: `Alguém acabou de entrar no Elos pelo seu convite. ${left > 0 ? `Você ainda tem ${left} ${left === 1 ? 'convite' : 'convites'}. Para ver o seu link, mande "convidar".` : 'Esse foi o seu último convite.'}` } } }),
+            })
+          }
+        } catch (_e) { /* aviso ao convidante e best effort */ }
+      }
       await sendOmniTo(
         `Bem-vindo ao Elos! 👋\n\n` +
         `Eu sou o seu assistente de relacionamento aqui no WhatsApp. Depois de falar com alguém, me conta por texto ou por áudio. Por exemplo:\n\n` +
@@ -467,7 +494,7 @@ serve(async (req) => {
           ? `Você entrou como fundador do Elos, com acesso liberado, sem cobrança.\n\n`
           : `Você tem 7 dias grátis para testar, sem cartão. Depois, é só escolher o plano mensal ou anual por aqui mesmo.\n\n`) +
         `Seus contatos e anotações ficam guardados só para o Elos funcionar, e são seus. Para apagar ou tirar seus dados, é só me pedir por aqui. Ao continuar, você concorda com os Termos de Uso (useelos.com/termos) e com a Política de Privacidade (useelos.com/privacidade).\n\n` +
-        `Para abrir o painel no navegador, é só me mandar "painel".\n\n` +
+        `Para abrir o painel no navegador, é só me mandar "painel". E se quiser trazer alguém, mande "convidar" e eu te passo o seu link de convite.\n\n` +
         `Já pode mandar o primeiro contato.`
       )
       return ok({ action: 'signup', userId: newUserId })
@@ -535,6 +562,47 @@ serve(async (req) => {
           await sendNow('Não consegui gerar o seu link agora. Tenta de novo em alguns minutos.')
         }
         return ok({ action: 'panel_link', userId })
+      }
+    }
+
+    // Comando "convidar": devolve o link pessoal de convite (cada usuario tem poucos convites)
+    {
+      const sq3 = (v: string) => v.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '')
+      if (messageText.trim().length <= 30 && ['convidar', 'convite', 'convites', 'meuconvite', 'meusconvites', 'indicar'].includes(sq3(messageText))) {
+        const secret = Deno.env.get('ZAPI_SECRET_KEY') || ''
+        const sendNow = async (text: string) => {
+          if (!channelId || !secret || isElosLine(fullPhone)) return
+          try {
+            await fetch(`https://api.omni.z-api.io/v1/channels/${channelId}/messages`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${secret}` },
+              body: JSON.stringify({ recipient: { identifier: fullPhone }, content: { type: 'TEXT', body: { message: text } } }),
+            })
+          } catch (_e) { /* envio e best effort */ }
+        }
+        try {
+          const { data: me } = await supabase.from('profiles').select('invite_code, invites_left').eq('id', userId).maybeSingle()
+          let code = me?.invite_code as string | null
+          if (!code) {
+            const alpha = 'abcdefghjkmnpqrstuvwxyz23456789'
+            for (let i = 0; i < 6 && !code; i++) {
+              const cand = 'elos' + Array.from({ length: 5 }, () => alpha[Math.floor(Math.random() * alpha.length)]).join('')
+              const { error: cErr } = await supabase.from('profiles').update({ invite_code: cand }).eq('id', userId)
+              if (!cErr) code = cand
+            }
+          }
+          if (!code) throw new Error('sem codigo')
+          const left = me?.invites_left ?? 3
+          if (left <= 0) {
+            await sendNow('Você já usou todos os seus convites. Se quiser mais, me avise por aqui que eu libero.')
+          } else {
+            await sendNow(`Este é o seu link de convite. Quem tocar nele já abre o WhatsApp com a mensagem pronta:\n\nhttps://useelos.com/convite/${code}\n\nVocê tem ${left} ${left === 1 ? 'convite' : 'convites'}. Cada pessoa entra com 7 dias grátis, sem cartão.`)
+          }
+        } catch (e) {
+          console.error('[ELOS] ===ERRO_CONVITE===', JSON.stringify(e)?.slice(0, 300))
+          await sendNow('Não consegui gerar o seu convite agora. Tenta de novo em alguns minutos.')
+        }
+        return ok({ action: 'invite_link', userId })
       }
     }
 
