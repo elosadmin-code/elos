@@ -379,7 +379,10 @@ serve(async (req) => {
       const squash = (v: string) => v.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '')
       const codes = (Deno.env.get('INVITE_CODES') || 'useelos').split(',').map((c) => squash(c)).filter(Boolean)
       const typed = squash(messageText)
-      const validCode = codes.some((c) => typed.includes(c))
+      // codigo de fundador: acesso gratis para sempre, fora do teto de vagas. Troque via FOUNDER_CODES.
+      const founderCodes = (Deno.env.get('FOUNDER_CODES') || 'fundadorelos26').split(',').map((c) => squash(c)).filter(Boolean)
+      const isFounderInvite = founderCodes.some((c) => typed.includes(c))
+      const validCode = isFounderInvite || codes.some((c) => typed.includes(c))
 
       const sendOmniTo = async (text: string): Promise<boolean> => {
         const secret = Deno.env.get('ZAPI_SECRET_KEY') || ''
@@ -405,7 +408,7 @@ serve(async (req) => {
       }
 
       // teto de convites: por dia e no total (ajustavel por variavel de ambiente)
-      {
+      if (!isFounderInvite) {
         const capDay = Number(Deno.env.get('INVITE_DAILY_CAP') || 15)
         const capTotal = Number(Deno.env.get('INVITE_MAX_TOTAL') || 60)
         const since24 = new Date(Date.now() - 24 * 3600000).toISOString()
@@ -440,7 +443,7 @@ serve(async (req) => {
       }
 
       if (newUserId) {
-        const { error: pErr } = await supabase.from('profiles').upsert({ id: newUserId, whatsapp_number: fullPhone }, { onConflict: 'id' })
+        const { error: pErr } = await supabase.from('profiles').upsert(isFounderInvite ? { id: newUserId, whatsapp_number: fullPhone, subscription_status: 'founder' } : { id: newUserId, whatsapp_number: fullPhone }, { onConflict: 'id' })
         if (pErr) {
           console.error('[ELOS] ===ERRO_CRIAR_PERFIL===', JSON.stringify(pErr))
           await supabase.auth.admin.deleteUser(newUserId)
@@ -460,7 +463,9 @@ serve(async (req) => {
         `Eu sou o seu assistente de relacionamento aqui no WhatsApp. Depois de falar com alguém, me conta por texto ou por áudio. Por exemplo:\n\n` +
         `"Falei com a Ana, diretora da Lumina. Quero retomar na sexta."\n\n` +
         `Eu registro a pessoa, guardo o contexto e te lembro de retomar na hora certa. Todo dia de manhã te mando um resumo do que pede atenção. Você também pode me pedir para ajustar o nome, o cargo ou a empresa de alguém, ou apagar um contato.\n\n` +
-        `Você tem 7 dias grátis para testar, sem cartão. Depois, é só escolher o plano mensal ou anual por aqui mesmo.\n\n` +
+        (isFounderInvite
+          ? `Você entrou como fundador do Elos, com acesso liberado, sem cobrança.\n\n`
+          : `Você tem 7 dias grátis para testar, sem cartão. Depois, é só escolher o plano mensal ou anual por aqui mesmo.\n\n`) +
         `Seus contatos e anotações ficam guardados só para o Elos funcionar, e são seus. Para apagar ou tirar seus dados, é só me pedir por aqui. Ao continuar, você concorda com isso.\n\n` +
         `Já pode mandar o primeiro contato.`
       )
