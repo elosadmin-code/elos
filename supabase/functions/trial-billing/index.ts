@@ -1,5 +1,5 @@
 // trial-billing — Elos
-// Roda todo dia as 9h (Brasilia) via pg_cron. Avisa quem esta no fim do teste gratis (7 dias) e pergunta o plano.
+// Roda todo dia as 9h (Brasilia) via pg_cron. Avisa quem esta no 4o dia do teste gratis (7 dias, faltando ~3 dias) e pergunta o plano.
 // Quem responde "mensal" ou "anual" recebe o link de pagamento do Asaas (tratado no whatsapp-webhook).
 // Idempotente: uma pergunta por usuario (coluna trial_ask_sent_at e trava em processed_messages).
 // Deploy: supabase functions deploy trial-billing --no-verify-jwt --project-ref hiwrscxyclsovfbnzmwn
@@ -60,7 +60,8 @@ serve(async (req) => {
   }
 
   const now = Date.now()
-  const limit = new Date(now + 36 * 3600000).toISOString()
+  // avisa no 4o dia do teste: faltando ate 3 dias e meio (84h), para a decisao nao ficar pressionada
+  const limit = new Date(now + 84 * 3600000).toISOString()
   let sent = 0
   let failed = 0
 
@@ -79,11 +80,12 @@ serve(async (req) => {
       if (!accessFor(p, now).ok) continue
       if (!(await claim(`trialask:${p.id}`))) continue
 
-      const endsToday = Date.parse(p.trial_ends_at as string) - now < 12 * 3600000
+      const daysLeft = Math.max(0, Math.ceil((Date.parse(p.trial_ends_at as string) - now) / 86400000))
+      const prazo = daysLeft <= 0 ? 'termina hoje' : daysLeft === 1 ? 'termina amanhã' : `termina em ${daysLeft} dias`
       const msg =
-        `Oi! Seu teste grátis do Elos termina ${endsToday ? 'hoje' : 'amanhã'}. Pra continuar sem interrupção, escolha o plano:\n\n` +
-        `*MENSAL*: R$ 57 por mês\n*ANUAL*: R$ 577 por ano (você economiza R$ 107)\n\n` +
-        `É só responder *mensal* ou *anual* que eu te mando o link de pagamento. Você paga por Pix ou cartão e pode cancelar quando quiser, por aqui mesmo. Seus contatos continuam guardados.`
+        `Oi! Seu teste grátis do Elos ${prazo}. Pra continuar sem interrupção, escolha o plano:\n\n` +
+        `*ANUAL*: R$ 577 por ano (você economiza R$ 107)\n*MENSAL*: R$ 57 por mês\n\n` +
+        `É só responder *anual* ou *mensal* que eu te mando o link de pagamento. Você paga por Pix ou cartão e pode cancelar quando quiser, por aqui mesmo. Seus contatos continuam guardados.`
       const ok = await sendWhatsApp(p.whatsapp_number as string, msg)
       if (ok) {
         await supabase.from('profiles').update({ trial_ask_sent_at: new Date().toISOString() }).eq('id', p.id)
