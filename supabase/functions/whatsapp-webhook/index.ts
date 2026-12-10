@@ -487,14 +487,13 @@ serve(async (req) => {
       }
       await sendOmniTo(
         `Bem-vindo ao Elos! 👋\n\n` +
-        `Eu sou o seu assistente de relacionamento aqui no WhatsApp. Depois de falar com alguém, me conta por texto ou por áudio. Por exemplo:\n\n` +
+        `Depois de falar com alguém, me conta por texto ou por áudio. Por exemplo:\n\n` +
         `"Falei com a Ana, diretora da Lumina. Quero retomar na sexta."\n\n` +
-        `Eu registro a pessoa, guardo o contexto e te lembro de retomar na hora certa. Todo dia de manhã te mando um resumo do que pede atenção. Você também pode me pedir para ajustar o nome, o cargo ou a empresa de alguém, ou apagar um contato.\n\n` +
+        `Eu guardo o contexto e te lembro na hora certa. Todo dia de manhã te mando um resumo.\n\n` +
         (isFounderInvite
-          ? `Você entrou como fundador do Elos, com acesso liberado, sem cobrança.\n\n`
-          : `Você tem 7 dias grátis para testar, sem cartão. Depois, é só escolher o plano mensal ou anual por aqui mesmo.\n\n`) +
-        `Seus contatos e anotações ficam guardados só para o Elos funcionar, e são seus. Para apagar ou tirar seus dados, é só me pedir por aqui. Ao continuar, você concorda com os Termos de Uso (useelos.com/termos) e com a Política de Privacidade (useelos.com/privacidade).\n\n` +
-        `Para abrir o painel no navegador, é só me mandar "painel". E se quiser trazer alguém, mande "convidar" e eu te passo o seu link de convite.\n\n` +
+          ? `Você entrou como fundador do Elos, com acesso liberado.\n\n`
+          : `Você tem 7 dias grátis, sem cartão.\n\n`) +
+        `Ao continuar, você concorda com os Termos de Uso (useelos.com/termos) e a Política de Privacidade (useelos.com/privacidade).\n\n` +
         `Já pode mandar o primeiro contato.`
       )
       return ok({ action: 'signup', userId: newUserId })
