@@ -1816,6 +1816,12 @@ serve(async (req) => {
         parts.push(await doAsk())
       }
       if (parts.length > 0) await replyToUser(parts.join('\n\n'))
+      // Dicas, uma unica vez, logo depois do primeiro contato registrado (a pessoa ja viu o valor)
+      if (noted.length > 0 && parts.length > 0 && (await claimMessage(`tips:${userId}`))) {
+        try {
+          await replyToUser('Duas dicas rápidas:\n\n• Mande *painel* e eu te envio o link para abrir seus contatos no navegador.\n• Mande *convidar* e eu te passo o seu link para trazer alguém.')
+        } catch (_e) { /* dica e best effort */ }
+      }
       console.log('[ELOS] ===RESUMO===', JSON.stringify({ acoes: actionList.length, notas: noted.length, respostas: replies.length }))
       return ok({ action: parts.length > 0 ? 'managed' : 'ignored', handled: replies.length + noted.length })
     }
