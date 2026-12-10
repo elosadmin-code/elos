@@ -134,7 +134,12 @@
   .chips li { font-size: 14px; color: var(--body); border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 7px 14px; }
 
   footer { border-top: 1px solid var(--border); }
-  .foot { padding-block: 32px 44px; color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 8px 32px; justify-content: space-between; }
+  .brandstack { display: grid; gap: 14px; justify-items: start; }
+  .brandstack .elos-mark { height: 34px; width: auto; display: block; }
+  .by { display: flex; align-items: center; gap: 12px; }
+  .by span { font-size: 11.5px; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
+  .by img { height: 24px; width: auto; display: block; opacity: .92; }
+  .foot { align-items: flex-end; padding-block: 32px 44px; color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 8px 32px; justify-content: space-between; }
 
   @media (max-width: 900px) {
     .hero, .split { grid-template-columns: 1fr; }
@@ -289,8 +294,11 @@
 
 <footer>
   <div class="wrap foot">
-    <span>Elos, da Casa Palermo</span>
-    <span>Relacionamento estratégico, direto no WhatsApp</span>
+    <div class="brandstack">
+      <img class="elos-mark" src="/wordmark-brass.svg" alt="elos" />
+      <div class="by"><span>uma empresa da</span><img src="/casa-palermo.png" alt="Casa Palermo" /></div>
+    </div>
+    <span class="foot-note">Relacionamento estratégico, direto no WhatsApp</span>
   </div>
 </footer>
 </body>
