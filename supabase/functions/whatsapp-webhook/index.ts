@@ -498,7 +498,7 @@ serve(async (req) => {
       )
       // "Já quero assinar": quem chega pelo link de assinatura recebe logo a escolha do plano
       if (!isFounderInvite && /assinar/.test(typed)) {
-        await sendOmniTo(`Como você quer já assinar, é só escolher o plano:\n\n*MENSAL*: ${PLANS.MONTHLY.text}\n*ANUAL*: ${PLANS.YEARLY.text}\n\nResponda *mensal* ou *anual* que eu te mando o link de pagamento. A cobrança começa assim que você paga. Se preferir testar antes, é só não responder: você tem 7 dias grátis para usar.`)
+        await sendOmniTo(`Como você quer já assinar, é só escolher o plano:\n\n*MENSAL*: ${PLANS.MONTHLY.text}\n*ANUAL*: ${PLANS.YEARLY.text}\n\nResponda *mensal* ou *anual* que eu te mando o link de pagamento.`)
       }
       return ok({ action: 'signup', userId: newUserId })
     }
