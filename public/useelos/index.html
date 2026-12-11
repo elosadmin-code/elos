@@ -54,6 +54,9 @@
     transition: background .15s ease, transform .15s ease;
   }
   .btn:hover { background: var(--accent-hover); }
+  .cta-sub-row { flex-basis: 100%; }
+  .cta-sub { color: var(--muted); font-size: 15px; text-decoration: underline; text-underline-offset: 4px; }
+  .cta-sub:hover { color: var(--accent); }
   .btn:active { transform: translateY(1px); }
   .btn:focus-visible, summary:focus-visible { outline: 2px solid var(--title); outline-offset: 3px; }
   .btn svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
@@ -174,6 +177,7 @@
           Entrar com meu convite
         </a>
         <span class="cta-note">Seu convite inclui 7 dias grátis, sem cartão.</span>
+        <div class="cta-sub-row"><a class="cta-sub" href="https://wa.me/5511910988988?text=Oi!%20Quero%20entrar%20no%20Elos%20e%20j%C3%A1%20assinar.%20Convite%3A%20useelos">Já quero assinar</a></div>
       </div>
       <ul class="chips"><li>Sem app</li><li>Sem cadastro</li><li>Só uma mensagem no WhatsApp</li></ul>
     </div>
