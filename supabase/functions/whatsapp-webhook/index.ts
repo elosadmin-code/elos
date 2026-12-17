@@ -1485,6 +1485,8 @@ serve(async (req) => {
       return null
     }
 
+    // Lembrete para alguem que ainda nao existe no cadastro: vira contato novo (tratado no laco de acoes)
+    const remindNew: any[] = []
     // "me lembra do Fulano em N dias": ajusta (ou cria) a cadencia do contato
     const doRemind = async (act: any): Promise<string> => {
       const days = Math.round(Number(act.days))
@@ -1492,7 +1494,10 @@ serve(async (req) => {
         return 'Em quantos dias você quer que eu lembre? Por exemplo: "me lembra do Felipe em 3 dias".'
       }
       const r = await resolveTarget(cleanVal(act.target_name), act)
-      if (!r.contact) return r.reply!
+      if (!r.contact) {
+        if (r.err === 'not_found' && cleanVal(act.target_name)) { remindNew.push(act); return '' }
+        return r.reply!
+      }
       const nowIso = new Date().toISOString()
       const remindAt = new Date(Date.now() + days * 86400000).toISOString()
       const { data: cads } = await supabase.from('cadences').select('id')
@@ -1851,7 +1856,14 @@ serve(async (req) => {
           const m = await doDelete(act)
           if (m) replies.push(m)
         } else if (act?.action === 'remind') {
-          replies.push(await doRemind(act))
+          const rm = await doRemind(act)
+          if (remindNew.includes(act)) {
+            // pessoa nova com prazo ("preciso falar com o Rodrigo dia 10"): cria o contato, guarda o contexto e agenda o retorno
+            console.log('[ELOS] ===LEMBRETE_CONTATO_NOVO===')
+            const rn = await doNote({ action: 'note', contact_name: cleanVal(act.target_name), contact_phone: null, contact_role: null, contact_company: null, note: String(messageText).replace(/\s+/g, ' ').trim().slice(0, 300), cadence_days: act.days ?? null, next_step: null })
+            if (rn.reply) replies.push(rn.reply)
+            else if (rn.name) noted.push(rn)
+          } else if (rm) replies.push(rm)
         } else if (act?.action === 'agenda') {
           const aKey = keyOf(String(act.title ?? ''))
           if (aKey && agendaSeen.has(aKey)) { agendaDup.push(String(act.title)); continue }
