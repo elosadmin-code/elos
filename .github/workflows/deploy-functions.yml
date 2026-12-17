@@ -15,12 +15,9 @@ jobs:
       PROJECT_REF: hiwrscxyclsovfbnzmwn
     steps:
       - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
-        with:
-          version: latest
       - name: Publicar as funcoes
         run: |
           for f in whatsapp-webhook asaas-webhook morning-digest agenda-reminders trial-billing; do
             echo "Publicando $f"
-            supabase functions deploy "$f" --project-ref "$PROJECT_REF" --no-verify-jwt
+            npx --yes supabase@latest functions deploy "$f" --project-ref "$PROJECT_REF" --no-verify-jwt
           done
