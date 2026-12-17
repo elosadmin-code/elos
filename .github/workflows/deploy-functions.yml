@@ -19,5 +19,5 @@ jobs:
         run: |
           for f in whatsapp-webhook asaas-webhook morning-digest agenda-reminders trial-billing; do
             echo "Publicando $f"
-            npx --yes supabase@latest functions deploy "$f" --project-ref "$PROJECT_REF" --no-verify-jwt
+            npx --yes supabase@latest functions deploy "$f" --remote "$PROJECT_REF" --no-verify-jwt --yes
           done
