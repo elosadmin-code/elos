@@ -124,6 +124,8 @@
   .price li { display: flex; gap: 12px; align-items: baseline; }
   .price li::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; transform: translateY(-2px); }
   .price .btn { width: 100%; }
+  .lead-sm { color: var(--muted); font-size: 17px; max-width: 30em; margin-top: 14px; }
+  .price-sub { margin: 16px 0 0; text-align: center; }
 
   .faq { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(28px, 5vw, 72px); }
   details { border-bottom: 1px solid var(--border); padding: 20px 0; }
@@ -181,8 +183,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.9 9.9 0 0 0 4.74 1.21c5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2Zm5.8 14.12c-.25.69-1.44 1.32-1.98 1.37-.5.05-1.13.07-1.82-.11-.42-.13-.96-.31-1.65-.6-2.9-1.25-4.8-4.17-4.94-4.37-.14-.19-1.18-1.57-1.18-3s.75-2.13 1.01-2.42c.27-.29.58-.36.78-.36l.56.01c.18.01.42-.07.66.5.25.6.85 2.07.92 2.22.08.15.13.33.03.52-.1.2-.15.32-.3.49-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.3.77 1.27 1.65 2.06 1.13 1.01 2.08 1.32 2.38 1.47.3.15.47.12.65-.07.17-.2.75-.87.95-1.17.2-.3.4-.25.67-.15.28.1 1.75.83 2.05.98.3.15.5.22.57.35.08.12.08.72-.17 1.4Z"/></svg>
           Entrar com meu convite
         </a>
-        <span class="cta-note">Seu convite inclui 7 dias grátis, sem cartão.</span>
-        <div class="cta-sub-row"><a class="cta-sub" href="https://wa.me/5511910988988?text=Oi!%20Quero%20entrar%20no%20Elos%20e%20j%C3%A1%20assinar.%20Convite%3A%20useelos">Já quero assinar</a></div>
+        <span class="cta-note">Este botão já é o seu convite. 7 dias grátis, sem cartão.</span>
       </div>
       <ul class="chips"><li>Sem app</li><li>Sem cadastro</li><li>Só uma mensagem no WhatsApp</li></ul>
     </div>
@@ -204,10 +205,6 @@
         <div class="msg elos">✅ <b>Registrado no Elos</b><br />👤 Marcos Vieira<br />📝 Diretor comercial da Alfa Logística. Quer receber uma proposta até <span data-in="3" data-f="d">15/01</span>.<br />📅 Próximo contato em 3 dias<small>12h41</small></div>
         <div class="msg me">Me lembra de pagar o Sem Parar dia <span data-in="9" data-f="d">20/12</span></div>
         <div class="msg elos">📌 <b>Anotado na sua agenda</b><br />Pagar o Sem Parar<br />🗓 <span data-in="9" data-f="wd">domingo, 20/12</span><br />⏰ Te lembro na manhã do dia, junto com o resumo das 7h30.<small>12h42</small></div>
-        <div class="day">sexta-feira, 7h30</div>
-        <div class="msg elos">Bom dia! Elos aqui.<br /><br />Pedindo retomada hoje:<br />• <b>Marcos Vieira</b> (Alfa Logística), 3 dias sem contato. Próximo passo: Enviar proposta até <span data-in="3" data-f="d">15/01</span><small>7h30</small></div>
-        <div class="msg me">Me ajuda a escrever pro Marcos</div>
-        <div class="msg elos">✍️ <b>Rascunho para Marcos Vieira</b><br /><br />Marcos, bom dia! Seguindo nossa conversa de terça, te envio a proposta ainda hoje. Se quiser ajustar algum ponto antes, me avise.<small>7h31</small></div>
       </div>
     </div>
   </div>
@@ -219,7 +216,7 @@
         <h2>Três passos, tudo dentro do WhatsApp.</h2>
       </div>
       <ol class="steps">
-        <li><b>1</b><h3>Você conta quem conheceu</h3><p>Mande um áudio ou um texto no WhatsApp, em 30 segundos, logo depois da reunião. Não precisa baixar nada.</p></li>
+        <li><b>1</b><h3>Você conta quem conheceu</h3><p>Mande um áudio ou um texto no WhatsApp, em 30 segundos, logo depois da reunião.</p></li>
         <li><b>2</b><h3>O Elos organiza</h3><p>Nome, empresa, contexto da conversa e quando vale retomar.</p></li>
         <li><b>3</b><h3>Ele te avisa e escreve a mensagem</h3><p>No dia combinado, com o que vocês conversaram, para você só revisar e enviar.</p></li>
       </ol>
@@ -229,9 +226,32 @@
   <section>
     <div class="wrap split">
       <div>
+        <p class="eyebrow">No dia combinado</p>
+        <h2>Na hora certa, o Elos chega primeiro.</h2>
+        <p class="lead-sm">Ele te lembra de quem retomar, com o contexto da conversa, e escreve a mensagem. Você só revisa e envia.</p>
+      </div>
+      <div class="chat" aria-label="Exemplo de resumo da manhã e rascunho">
+        <div class="chat-head">
+          <div class="avatar">e</div>
+          <div><b>Elos</b><span>número de WhatsApp</span></div>
+          <em>Exemplo</em>
+        </div>
+        <div class="msgs">
+        <div class="day">sexta-feira, 7h30</div>
+        <div class="msg elos">Bom dia! Elos aqui.<br /><br />Pedindo retomada hoje:<br />• <b>Marcos Vieira</b> (Alfa Logística), 3 dias sem contato. Próximo passo: Enviar proposta até <span data-in="3" data-f="d">15/01</span><small>7h30</small></div>
+        <div class="msg me">Me ajuda a escrever pro Marcos</div>
+        <div class="msg elos">✍️ <b>Rascunho para Marcos Vieira</b><br /><br />Marcos, bom dia! Seguindo nossa conversa de terça, te envio a proposta ainda hoje. Se quiser ajustar algum ponto antes, me avise.<small>7h31</small></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap split">
+      <div>
         <div class="sec-head" style="margin-bottom:28px"><p class="eyebrow">Feito por quem usa</p></div>
         <div class="quote-wrap">
-          <p class="quote">Uso o Elos todo dia, e é simples de propósito: saio de uma reunião, mando um áudio de 30 segundos no WhatsApp e ele faz o resto. Sem app, sem cadastro.</p>
+          <p class="quote">Uso o Elos todo dia, e é simples de propósito: saio de uma reunião, mando um áudio de 30 segundos no WhatsApp e ele faz o resto.</p>
           <div class="quote-by founder"><img class="founder-photo" src="/felippe-fundador.jpg" width="56" height="56" alt="Felippe Palermo, fundador do Elos e da Casa Palermo" loading="lazy" /><span><b>Felippe Palermo</b><br />Fundador do Elos e da Casa Palermo</span></div>
         </div>
       </div>
@@ -242,11 +262,11 @@
           <div class="plan"><span>Mensal</span><strong>R$ 57<small> /mês</small></strong></div>
         </div>
         <ul>
-          <li>Sem cartão para começar</li>
           <li>Depois dos 7 dias, o link de pagamento chega no próprio WhatsApp</li>
           <li>Pix ou cartão de crédito</li>
         </ul>
         <a class="btn" href="https://wa.me/5511910988988?text=Oi!%20Quero%20entrar%20no%20Elos.%20Convite%3A%20useelos">Entrar com meu convite</a>
+        <p class="price-sub"><a class="cta-sub" href="https://wa.me/5511910988988?text=Oi!%20Quero%20entrar%20no%20Elos%20e%20j%C3%A1%20assinar.%20Convite%3A%20useelos">Já quero assinar</a></p>
       </div>
     </div>
   </section>
@@ -260,19 +280,19 @@
       <div class="faq">
         <details>
           <summary>Preciso baixar algum aplicativo?</summary>
-          <p>Não. Você não baixa nada e não cria cadastro: basta mandar uma mensagem no WhatsApp para o Elos. Tudo o que você registra também aparece no painel, uma tela no navegador para consultar e editar seus contatos. Para entrar, é só mandar &quot;painel&quot; para o Elos no WhatsApp: você recebe um link de acesso, sem senha.</p>
+          <p>Não. Você não baixa nada nem cria cadastro: basta mandar uma mensagem no WhatsApp. O que você registra também aparece no painel, no navegador. Para entrar, mande &quot;painel&quot; e receba um link de acesso, sem senha.</p>
         </details>
         <details>
-          <summary>Como funciona o teste grátis?</summary>
-          <p>Seu convite inclui 7 dias grátis, sem cartão. Você usa o Elos normalmente e, antes de o teste terminar, o link de pagamento chega no próprio WhatsApp, por Pix ou cartão.</p>
+          <summary>Como funcionam os 7 dias grátis?</summary>
+          <p>Você usa o Elos normalmente, sem cartão. Antes de os 7 dias terminarem, o link de pagamento chega no próprio WhatsApp, por Pix ou cartão.</p>
         </details>
         <details>
           <summary>O Elos lê minhas conversas ou fala com meus contatos?</summary>
-          <p>Nenhum dos dois. O Elos é um número à parte: só recebe o que você manda para ele e só conversa com você. As mensagens sugeridas chegam para você revisar e enviar, do seu jeito.</p>
+          <p>Nenhum dos dois. O Elos é um número à parte: só recebe o que você manda e só conversa com você. As mensagens sugeridas chegam para você revisar e enviar, do seu jeito.</p>
         </details>
         <details>
           <summary>A inteligência artificial pode errar?</summary>
-          <p>Pode, como qualquer IA, principalmente com nomes e datas ditos rápido. Por isso o Elos mostra o que registrou logo depois do seu áudio, e você corrige por mensagem mesmo, por exemplo: &ldquo;o Marcos é da Alfa, não da Alpha&rdquo;.</p>
+          <p>Pode, como qualquer IA, principalmente com nomes e datas ditos rápido. Por isso o Elos mostra o que registrou e você corrige por mensagem: &ldquo;o Marcos é da Alfa, não da Alpha&rdquo;.</p>
         </details>
         <details>
           <summary>E se eu não gostar? Tem reembolso?</summary>
@@ -280,7 +300,7 @@
         </details>
         <details>
           <summary>Como eu cancelo?</summary>
-          <p>O Elos nasceu para ser simples do começo ao fim, inclusive para sair. Assinar é um link no WhatsApp e cancelar é uma mensagem: é só pedir para cancelar, sem formulário e sem ligação. Seu acesso continua até o fim do período já pago.</p>
+          <p>Assinar é um link no WhatsApp e cancelar é uma mensagem, sem formulário e sem ligação. Seu acesso continua até o fim do período pago.</p>
         </details>
         <details>
           <summary>Meus dados estão seguros? Posso apagar tudo?</summary>
@@ -288,7 +308,7 @@
         </details>
         <details>
           <summary>Por que é só por convite?</summary>
-          <p>Estamos abrindo aos poucos para cuidar bem de cada pessoa que entra. As vagas são limitadas e o convite é o botão desta página.</p>
+          <p>Estamos abrindo aos poucos para cuidar bem de cada pessoa. O convite é o botão desta página.</p>
         </details>
       </div>
     </div>
@@ -297,7 +317,7 @@
   <section class="final">
     <div class="wrap">
       <h2>Saiu de uma reunião agora? Conte pro Elos.</h2>
-      <p>Seu convite inclui 7 dias grátis, sem cartão.</p>
+      <p>7 dias grátis, sem cartão.</p>
       <a class="btn" href="https://wa.me/5511910988988?text=Oi!%20Quero%20entrar%20no%20Elos.%20Convite%3A%20useelos">Entrar com meu convite</a>
     </div>
   </section>
