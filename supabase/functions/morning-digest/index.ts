@@ -305,9 +305,6 @@ serve(async (req) => {
         dueParts.push(
           `${total === 1 ? 'Pedindo retomada hoje:' : `${total} relações pedindo retomada hoje:`}\n${lines.join('\n')}${dueExtra > 0 ? `\ne mais ${dueExtra} no painel` : ''}`
         )
-        if (claimedFresh.length === 0) {
-          dueParts.push(`Quer ajuda? Diga, por exemplo: "me ajuda a escrever pra ${firstName(dueShown[0].name)}" ou "falei com ${firstName(dueShown[0].name)}".`)
-        }
       }
 
       // Duas mensagens quando ha cadastrados E retomadas; uma so quando ha apenas um dos blocos

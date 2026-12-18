@@ -3,16 +3,18 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Elos | Conte pro Elos</title>
-<meta name="description" content="Conheceu alguém? Saiu de uma reunião? Conte pro Elos. Um número de WhatsApp que anota, lembra de retornar e escreve a mensagem. 7 dias grátis, acesso por convite." />
+<title>Elos | Memória comercial no WhatsApp</title>
+<link rel="canonical" href="https://useelos.com/" />
+<meta name="description" content="Um número de WhatsApp que guarda quem você conheceu, lembra de retornar na hora certa e de tudo que não pode escapar, e escreve a mensagem. 7 dias grátis, acesso por convite." />
 <meta name="theme-color" content="#0F1A14" />
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="Elos | Conte pro Elos" />
-<meta property="og:description" content="Conheceu alguém? Saiu de uma reunião? Conte pro Elos. 7 dias grátis, acesso por convite." />
+<meta property="og:title" content="Elos | Memória comercial no WhatsApp" />
+<meta property="og:description" content="Conte pro Elos quem você conheceu e o que não pode esquecer. Ele lembra, e escreve a mensagem. 7 dias grátis, acesso por convite." />
 <meta property="og:image" content="https://useelos.com/og.png" />
 <meta property="og:url" content="https://useelos.com" />
 <meta name="twitter:card" content="summary_large_image" />
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Elos","legalName":"Casa Palermo LTDA","url":"https://useelos.com","email":"palermo@casapalermo.com.br","address":{"@type":"PostalAddress","addressLocality":"Santos","addressRegion":"SP","addressCountry":"BR"}}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -142,6 +144,7 @@
   .by { display: flex; align-items: center; gap: 12px; }
   .by span { font-size: 11.5px; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
   .by img { height: 24px; width: auto; display: block; opacity: .92; }
+  .foot-note { line-height: 1.8; }
   .foot { align-items: flex-end; padding-block: 32px 44px; color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 8px 32px; justify-content: space-between; }
 
   @media (max-width: 900px) {
@@ -170,7 +173,7 @@
     <div>
       <p class="eyebrow">Acesso por convite</p>
       <h1>Conheceu alguém? Saiu de uma reunião? Conte pro Elos.</h1>
-      <p class="lead">O Elos é um número de WhatsApp. Você manda um áudio, ele anota quem é a pessoa, te lembra de retornar no dia combinado e escreve a mensagem para você.</p>
+      <p class="lead">O Elos é um número de WhatsApp. Você manda um áudio, ele anota quem é a pessoa, te lembra de retornar no dia combinado e escreve a mensagem para você. Serve também para o resto do dia: conta para pagar, compromisso, tarefa com hora marcada.</p>
       <div class="cta-row">
         <a class="btn" href="https://wa.me/5511910988988?text=Oi!%20Quero%20entrar%20no%20Elos.%20Convite%3A%20useelos">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.9 9.9 0 0 0 4.74 1.21c5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2Zm5.8 14.12c-.25.69-1.44 1.32-1.98 1.37-.5.05-1.13.07-1.82-.11-.42-.13-.96-.31-1.65-.6-2.9-1.25-4.8-4.17-4.94-4.37-.14-.19-1.18-1.57-1.18-3s.75-2.13 1.01-2.42c.27-.29.58-.36.78-.36l.56.01c.18.01.42-.07.66.5.25.6.85 2.07.92 2.22.08.15.13.33.03.52-.1.2-.15.32-.3.49-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.3.77 1.27 1.65 2.06 1.13 1.01 2.08 1.32 2.38 1.47.3.15.47.12.65-.07.17-.2.75-.87.95-1.17.2-.3.4-.25.67-.15.28.1 1.75.83 2.05.98.3.15.5.22.57.35.08.12.08.72-.17 1.4Z"/></svg>
@@ -196,9 +199,11 @@
             <span>0:28</span>
           </div>
         </div>
-        <div class="msg elos">✅ <b>Registrado no Elos</b><br />👤 Marcos Vieira<br />📝 Diretor comercial da Alfa Logística. Quer receber uma proposta até 12/12.<br />📅 Próximo contato em 3 dias<small>12h41</small></div>
+        <div class="msg elos">✅ <b>Registrado no Elos</b><br />👤 Marcos Vieira<br />📝 Diretor comercial da Alfa Logística. Quer receber uma proposta até <span data-in="3" data-f="d">15/01</span>.<br />📅 Próximo contato em 3 dias<small>12h41</small></div>
+        <div class="msg me">Me lembra de pagar o Sem Parar dia <span data-in="9" data-f="d">20/12</span></div>
+        <div class="msg elos">📌 <b>Anotado na sua agenda</b><br />Pagar o Sem Parar<br />🗓 <span data-in="9" data-f="wd">domingo, 20/12</span><br />⏰ Te lembro na manhã do dia, junto com o resumo das 7h30.<small>12h42</small></div>
         <div class="day">sexta-feira, 7h30</div>
-        <div class="msg elos">Bom dia! Elos aqui.<br /><br />Pedindo retomada hoje:<br />• <b>Marcos Vieira</b> (Alfa Logística), 3 dias sem contato. Próximo passo: Enviar proposta até 12/12<br /><br />Quer ajuda? Diga, por exemplo: &ldquo;me ajuda a escrever pro Marcos&rdquo;.<small>7h30</small></div>
+        <div class="msg elos">Bom dia! Elos aqui.<br /><br />Pedindo retomada hoje:<br />• <b>Marcos Vieira</b> (Alfa Logística), 3 dias sem contato. Próximo passo: Enviar proposta até <span data-in="3" data-f="d">15/01</span><small>7h30</small></div>
         <div class="msg me">Me ajuda a escrever pro Marcos</div>
         <div class="msg elos">✍️ <b>Rascunho para Marcos Vieira</b><br /><br />Marcos, bom dia! Seguindo nossa conversa de terça, te envio a proposta ainda hoje. Se quiser ajustar algum ponto antes, me avise.<small>7h31</small></div>
       </div>
@@ -302,8 +307,17 @@
       <img class="elos-mark" src="/wordmark-brass.svg" alt="elos" />
       <div class="by"><span>uma empresa da</span><img src="/casa-palermo.png" alt="Casa Palermo" /></div>
     </div>
-    <span class="foot-note">Relacionamento estratégico, direto no WhatsApp<br /><a href="/termos" style="color:inherit">Termos de Uso</a> · <a href="/privacidade" style="color:inherit">Política de Privacidade</a></span>
+    <span class="foot-note">Casa Palermo LTDA · CNPJ 61.570.721/0001-21 · Santos, SP<br /><a href="mailto:palermo@casapalermo.com.br" style="color:inherit">palermo@casapalermo.com.br</a><br /><a href="/termos" style="color:inherit">Termos de Uso</a> · <a href="/privacidade" style="color:inherit">Política de Privacidade</a></span>
   </div>
 </footer>
+<script>
+(function(){try{
+  var f=function(n,o){return new Date(Date.now()+n*864e5).toLocaleDateString("pt-BR",Object.assign({timeZone:"America/Sao_Paulo"},o))};
+  document.querySelectorAll("[data-in]").forEach(function(el){
+    var n=+el.getAttribute("data-in");
+    el.textContent=el.getAttribute("data-f")==="wd"?f(n,{weekday:"long",day:"2-digit",month:"2-digit"}):f(n,{day:"2-digit",month:"2-digit"});
+  });
+}catch(e){}})();
+</script>
 </body>
 </html>
