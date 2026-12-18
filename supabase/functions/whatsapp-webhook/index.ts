@@ -458,7 +458,7 @@ serve(async (req) => {
         // responde no maximo uma vez por dia, para nao virar conversa com desconhecido
         const day = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10)
         if (await claimMessage(`nocode:${fullPhone}:${day}`)) {
-          await sendOmniTo('Oi! Aqui é o Elos. O acesso está por convite. Se você recebeu um link de convite, é só tocar nele e enviar a mensagem que já vem escrita.')
+          await sendOmniTo('Oi! Aqui é o Elos, o número que guarda quem você conhece e lembra de retomar na hora certa.\n\nO acesso é por convite. Se você recebeu um link, toque nele e envie a mensagem que já vem escrita. Se recebeu só o código, escreva aqui: Convite: e o seu código.')
         }
         return ok({ skipped: 'invite_required', phone: senderPhone })
       }
@@ -1432,6 +1432,8 @@ serve(async (req) => {
     }
 
     // Cada funcao devolve o texto de resposta (a mensagem final junta todas as respostas)
+    // guarda o ultimo ajuste de cargo/empresa para unir ao cartao de registro quando for a mesma pessoa
+    let lastUpd: { id: string; role: string | null; company: string | null; reply: string; renamed: boolean } | null = null
     const doUpdate = async (act: any): Promise<string> => {
       const changes: any[] = Array.isArray(act.changes) ? act.changes : []
       const r = await resolveTarget(cleanVal(act.target_name), act)
@@ -1471,7 +1473,9 @@ serve(async (req) => {
 
       const label: any = { name: 'Nome', role: 'Cargo', company: 'Empresa' }
       const lines = Object.keys(fields).map((k) => `${label[k]}: ${target[k] ?? 'vazio'} → ${fields[k] ?? 'vazio'}`)
-      return `✏️ *Ajustado no Elos*\n${target.name}\n${lines.join('\n')}`
+      const updReply = `✏️ *Ajustado no Elos*\n${target.name}\n${lines.join('\n')}`
+      lastUpd = { id: String(target.id), role: ('role' in fields ? fields.role : target.role) ?? null, company: ('company' in fields ? fields.company : target.company) ?? null, reply: updReply, renamed: 'name' in fields }
+      return updReply
     }
 
     // Apagar: cada nome da mensagem entra numa fila e o usuario confirma tudo de uma vez com SIM
@@ -1894,9 +1898,19 @@ serve(async (req) => {
       let noteBlock = ''
       if (noted.length === 1) {
         const n = noted[0]
+        // mesma pessoa ajustada e registrada na mesma mensagem: um cartao so, com cargo e empresa na linha do nome
+        let who = n.name as string
+        const lu = lastUpd as any
+        if (lu && !lu.renamed && n.contactId && lu.id === String(n.contactId)) {
+          const idx = replies.indexOf(lu.reply)
+          if (idx >= 0) {
+            replies.splice(idx, 1)
+            who = [n.name, lu.role, lu.company].filter(Boolean).join(', ')
+          }
+        }
         noteBlock = [
           `✅ *Registrado no Elos*`,
-          `👤 ${n.name}`,
+          `👤 ${who}`,
           `📝 ${n.note}`,
           n.cadence ? `📅 Próximo contato em ${n.cadence} ${Number(n.cadence) === 1 ? 'dia' : 'dias'}` : ''
         ].filter(Boolean).join('\n')
