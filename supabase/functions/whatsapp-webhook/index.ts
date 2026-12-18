@@ -502,6 +502,11 @@ serve(async (req) => {
         const base: any = { id: newUserId, whatsapp_number: fullPhone }
         if (isFounderInvite) base.subscription_status = 'founder'
         if (inviter) base.invited_by = inviter.id
+        // origem do cadastro: link com marca (useelos-tt, useelos-ig...), convite pessoal, fundador ou site sem marca
+        const SRC_TAGS: Record<string, string> = { tt: 'tiktok', ig: 'instagram', yt: 'youtube', li: 'linkedin', cp: 'casapalermo', wa: 'whatsapp' }
+        const srcTag = String(messageText).toLowerCase().match(/useelos[-_ ]?(tt|ig|yt|li|cp|wa)\b/)
+        base.signup_source = isFounderInvite ? 'fundador' : inviter ? 'convite' : (srcTag ? SRC_TAGS[srcTag[1]] : 'site')
+        console.log('[ELOS] ===ORIGEM_CADASTRO===', base.signup_source)
         const { error: pErr } = await supabase.from('profiles').upsert(base, { onConflict: 'id' })
         if (pErr) {
           console.error('[ELOS] ===ERRO_CRIAR_PERFIL===', JSON.stringify(pErr))

@@ -34,5 +34,31 @@
       "destination": "https://wa.me/5511910988988?text=Oi!%20Quero%20entrar%20no%20Elos.%20Convite%3A%20:code",
       "permanent": false
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/tiktok",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/instagram",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/youtube",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/linkedin",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/casapalermo",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/whatsapp",
+      "destination": "/index.html"
+    }
   ]
 }

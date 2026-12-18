@@ -3,13 +3,13 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Elos | Memória comercial no WhatsApp</title>
+<title>Elos | Memória comercial e lembretes no WhatsApp</title>
 <link rel="canonical" href="https://useelos.com/" />
 <meta name="description" content="Um número de WhatsApp que guarda quem você conheceu, lembra de retornar na hora certa e de tudo que não pode escapar, e escreve a mensagem. 7 dias grátis, acesso por convite." />
 <meta name="theme-color" content="#0F1A14" />
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="Elos | Memória comercial no WhatsApp" />
+<meta property="og:title" content="Elos | Memória comercial e lembretes no WhatsApp" />
 <meta property="og:description" content="Conte pro Elos quem você conheceu e o que não pode esquecer. Ele lembra, e escreve a mensagem. 7 dias grátis, acesso por convite." />
 <meta property="og:image" content="https://useelos.com/og.png" />
 <meta property="og:url" content="https://useelos.com" />
@@ -107,6 +107,8 @@
   .quote { font-family: 'Plus Jakarta Sans', sans-serif; font-size: clamp(22px, 2.5vw, 30px); line-height: 1.35; color: var(--title); font-weight: 500; margin: 0 0 22px; text-wrap: balance; }
   .quote-by { color: var(--muted); font-size: 15px; }
   .quote-by b { color: var(--body); font-weight: 500; }
+  .founder { display: flex; align-items: center; gap: 14px; }
+  .founder-photo { width: 56px; height: 56px; border-radius: 50%; border: 2px solid var(--accent); object-fit: cover; flex: none; display: block; }
   .quote-wrap { border-left: 2px solid var(--accent); padding-left: clamp(18px, 2.4vw, 32px); }
 
   .price { background: var(--surface); border: 1px solid var(--border); border-radius: 22px; padding: clamp(24px, 3vw, 36px); }
@@ -230,7 +232,7 @@
         <div class="sec-head" style="margin-bottom:28px"><p class="eyebrow">Feito por quem usa</p></div>
         <div class="quote-wrap">
           <p class="quote">Uso o Elos todo dia, e é simples de propósito: saio de uma reunião, mando um áudio de 30 segundos no WhatsApp e ele faz o resto. Sem app, sem cadastro.</p>
-          <p class="quote-by"><b>Felippe</b>, fundador</p>
+          <div class="quote-by founder"><img class="founder-photo" src="/felippe.jpg" width="56" height="56" alt="Felippe Palermo, fundador do Elos e da Casa Palermo" loading="lazy" /><span><b>Felippe Palermo</b><br />Fundador do Elos e da Casa Palermo</span></div>
         </div>
       </div>
       <div class="price" id="preco">
@@ -318,6 +320,12 @@
     el.textContent=el.getAttribute("data-f")==="wd"?f(n,{weekday:"long",day:"2-digit",month:"2-digit"}):f(n,{day:"2-digit",month:"2-digit"});
   });
 }catch(e){}})();
+(function(){try{
+  var m={tiktok:"tt",instagram:"ig",youtube:"yt",linkedin:"li",casapalermo:"cp",whatsapp:"wa"};
+  var seg=location.pathname.replace(/^\/|\/$/g,"").toLowerCase();
+  if(m[seg]){document.querySelectorAll('a[href*="wa.me"]').forEach(function(a){a.href=a.href.replace("Convite%3A%20useelos","Convite%3A%20useelos-"+m[seg]);});}
+}catch(e){}})();
 </script>
+<script defer src="/_vercel/insights/script.js"></script>
 </body>
 </html>
