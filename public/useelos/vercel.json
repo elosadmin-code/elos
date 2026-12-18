@@ -41,7 +41,27 @@
       "destination": "/index.html"
     },
     {
+      "source": "/TikTok",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/Tiktok",
+      "destination": "/index.html"
+    },
+    {
       "source": "/instagram",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/Instagram",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/insta",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/Insta",
       "destination": "/index.html"
     },
     {
@@ -49,7 +69,23 @@
       "destination": "/index.html"
     },
     {
+      "source": "/YouTube",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/Youtube",
+      "destination": "/index.html"
+    },
+    {
       "source": "/linkedin",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/LinkedIn",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/Linkedin",
       "destination": "/index.html"
     },
     {
@@ -57,7 +93,31 @@
       "destination": "/index.html"
     },
     {
+      "source": "/CasaPalermo",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/Casapalermo",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/casa-palermo",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/Casa-Palermo",
+      "destination": "/index.html"
+    },
+    {
       "source": "/whatsapp",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/WhatsApp",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/Whatsapp",
       "destination": "/index.html"
     }
   ]
