@@ -1060,7 +1060,9 @@ serve(async (req) => {
       }
       const fmt = ph ? ` (${ph.replace(/^55/, '').replace(/^(\d{2})(\d{4,5})(\d{4})$/, '$1 $2-$3')})` : ''
       let label = ci.name
+      let cardContactId: string | null = null
       if (existing) {
+        cardContactId = existing.id
         const upd: any = {}
         if (ph && !existing.whatsapp) upd.whatsapp = ph
         if (ci.org && !existing.company) upd.company = ci.org
@@ -1068,12 +1070,22 @@ serve(async (req) => {
         label = existing.name
         console.log('[ELOS] ===CARTAO_EXISTENTE===')
       } else {
-        const { error: cErr } = await supabase.from('contacts').insert({
+        const { data: newCard, error: cErr } = await supabase.from('contacts').insert({
           user_id: userId, name: ci.name || `Contato ${ph.slice(-4)}`, whatsapp: ph || null, company: ci.org || null,
           notes: `Criado via cartão de contato no WhatsApp — ${new Date().toLocaleDateString('pt-BR')}`,
-        })
+        }).select('id').single()
+        if (newCard?.id) cardContactId = newCard.id
         if (cErr) { console.error('[ELOS] ===ERRO_CARTAO_INSERT===', JSON.stringify(cErr).slice(0, 300)); await replyToUser('Não consegui guardar o cartão agora. Tenta de novo em instantes.'); return ok({ action: 'card_error' }) }
         console.log('[ELOS] ===CARTAO_CRIADO===')
+      }
+      // Marca este contato como o "último" para que a próxima mensagem ("ele é editor, retomar dia 05/01")
+      // se refira a ele e não ao último contato anotado antes do cartão.
+      if (cardContactId) {
+        const { error: mkErr } = await supabase.from('contact_history').insert({
+          contact_id: cardContactId, user_id: userId, contacted_at: new Date().toISOString(), channel: 'whatsapp', notes: 'Cadastrado via WhatsApp',
+        })
+        if (mkErr) console.error('[ELOS] ===ERRO_CARTAO_MARCA===', JSON.stringify(mkErr).slice(0, 200))
+        else console.log('[ELOS] ===CARTAO_ULTIMO_CONTATO===')
       }
       const first = (label || 'essa pessoa').split(' ')[0]
       await replyToUser(`Guardei ${label}${fmt}${ci.org && !existing ? `, ${ci.org}` : ''}.\n\nMe conta quem é ${first} e quando quer retomar, por texto ou áudio. Por exemplo: "gerente de marketing, retomar na quarta".`)
