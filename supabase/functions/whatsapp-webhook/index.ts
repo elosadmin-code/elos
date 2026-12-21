@@ -753,11 +753,25 @@ serve(async (req) => {
       const to = senderPhone.startsWith('55') ? senderPhone : `55${senderPhone}`
       if (isElosLine(to)) { console.warn('[ELOS] destino e o proprio Elos, nao envio'); return false }
       try {
-        const r = await fetch(`https://api.omni.z-api.io/v1/channels/${channelId}/messages`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${secret}` },
-          body: JSON.stringify({ recipient: { identifier: to }, content: { type: 'TEXT', body: { message: text } } })
-        })
+        // Tenta enviar ate 3 vezes; antes uma falha do Z-API passava em silencio e o usuario ficava sem resposta.
+        let r: Response | null = null
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          try {
+            r = await fetch(`https://api.omni.z-api.io/v1/channels/${channelId}/messages`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${secret}` },
+              body: JSON.stringify({ recipient: { identifier: to }, content: { type: 'TEXT', body: { message: text } } })
+            })
+            if (r.ok) break
+            const errBody = await r.text().catch(() => '')
+            console.error('[ELOS] ===ERRO_ENVIO_ZAPI=== tentativa', attempt, 'status', r.status, errBody.slice(0, 200))
+          } catch (e) {
+            console.error('[ELOS] ===ERRO_ENVIO_ZAPI=== tentativa', attempt, 'excecao', String(e).slice(0, 200))
+            r = null
+          }
+          if (attempt < 3) await new Promise((res) => setTimeout(res, 1500 * attempt))
+        }
+        if (!r) return false
         if (r.ok) {
           try {
             const bytes = new TextEncoder().encode(JSON.stringify({ u: messageText.slice(0, 200), b: text.slice(0, 500) }))
