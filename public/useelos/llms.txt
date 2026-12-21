@@ -1,0 +1,24 @@
+# Elos
+
+> O Elos é um número de WhatsApp que funciona como memória comercial: você manda um áudio ou texto depois de uma reunião, ele registra quem é a pessoa, te lembra de retomar no dia combinado e escreve a mensagem para você. Também guarda compromissos e tarefas com hora marcada. Não precisa baixar aplicativo. Acesso por convite.
+
+O Elos é uma empresa da Casa Palermo LTDA (CNPJ 61.570.721/0001-21), de Santos, SP. Contato: palermo@casapalermo.com.br
+
+## Como funciona
+
+- Você manda um áudio ou texto no WhatsApp contando quem conheceu. O Elos registra nome, cargo, empresa, o contexto da conversa e quando retomar.
+- No dia combinado, o Elos avisa pelo WhatsApp, com o contexto da última conversa, e sugere a mensagem para você revisar e enviar.
+- Lembretes pessoais também funcionam, por exemplo "me lembra de pagar o Sem Parar dia 20".
+- Um painel no navegador, acessado por link enviado no WhatsApp, permite consultar e editar os contatos.
+
+## Planos
+
+- 7 dias grátis, sem cartão, para quem entra por convite.
+- Mensal: R$ 57 por mês. Anual: R$ 577 por ano.
+- Pagamento por Pix ou cartão de crédito, com link enviado no próprio WhatsApp.
+
+## Páginas
+
+- [Página inicial](https://useelos.com/): o que é o Elos, como funciona, planos e perguntas frequentes
+- [Termos de Uso](https://useelos.com/termos)
+- [Política de Privacidade](https://useelos.com/privacidade)
