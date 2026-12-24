@@ -1749,6 +1749,10 @@ serve(async (req) => {
         let found2: any[] = []
         if (tt2.length > 1) found2 = people2.filter((x) => nk2(x.name) === t2)
         if (found2.length === 0) found2 = people2.filter((x) => { const nt = nk2(x.name).split(' '); return tt2.length > 0 && tt2.every((w) => nt.some((y) => y.startsWith(w))) })
+        // mesmo nome dito de outro jeito (Rafaela, Rafaella, Raphaella; Thiago, Tiago): só casa pela chave fonética, para não juntar pessoas diferentes
+        if (found2.length === 0 && tt2.length > 0) {
+          found2 = people2.filter((x) => { const nt = nk2(x.name).split(' ').filter(Boolean).map(phon); return tt2.every((w) => w.length >= 3 && nt.includes(phon(w))) })
+        }
         if (found2.length > 1) {
           return { reply: await askWhich(String(p.contact_name), found2, p) }
         }
