@@ -7,6 +7,9 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { accessFor } from '../_shared/access.ts'
+import { rememberAuto, sentId } from '../_shared/auto.ts'
+
+let lastSentId: string | null = null
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -47,7 +50,9 @@ async function sendWhatsApp(phone: string, message: string): Promise<boolean> {
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${secret}` },
       body: JSON.stringify({ recipient: { identifier }, content: { type: 'TEXT', body: { message } } }),
     })
+    lastSentId = null
     if (!res.ok) console.error('[ELOS-AGENDA] Z-API status', res.status, (await res.text()).slice(0, 300))
+    else { try { const j = await res.json(); lastSentId = sentId(j); console.log('[ELOS-AGENDA] envio ok, id:', lastSentId ?? 'nao identificado', 'chaves:', Object.keys(j ?? {}).join(',')) } catch { /* sem corpo */ } }
     return res.ok
   } catch (e) {
     console.error('[ELOS-AGENDA] erro de rede Z-API:', String(e))
@@ -118,6 +123,7 @@ serve(async (req) => {
 
       const ok = await sendWhatsApp(prof.whatsapp_number, lines.join('\n'))
       if (ok) {
+        await rememberAuto(supabase, it.user_id, lines.join('\n'), lastSentId)
         await supabase.from('agenda_items').update({ notified_at: new Date().toISOString() }).eq('id', it.id)
         sent++
       } else {

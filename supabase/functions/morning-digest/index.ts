@@ -10,6 +10,9 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { accessFor } from '../_shared/access.ts'
+import { rememberAuto, sentId } from '../_shared/auto.ts'
+
+let lastSentId: string | null = null
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -64,7 +67,9 @@ async function sendWhatsApp(phone: string, message: string): Promise<boolean> {
         content: { type: 'TEXT', body: { message } },
       }),
     })
+    lastSentId = null
     if (!res.ok) console.error('[ELOS-DIGEST] Z-API status', res.status, (await res.text()).slice(0, 300))
+    else { try { lastSentId = sentId(await res.json()) } catch { /* sem corpo */ } }
     return res.ok
   } catch (e) {
     console.error('[ELOS-DIGEST] erro de rede Z-API:', String(e))
@@ -310,13 +315,19 @@ serve(async (req) => {
       // Duas mensagens quando ha cadastrados E retomadas; uma so quando ha apenas um dos blocos
       let ok: boolean
       if (claimedFresh.length > 0 && dueParts.length > 0) {
-        ok = await sendWhatsApp(phone, parts.join('\n\n'))
+        const t1 = parts.join('\n\n')
+        ok = await sendWhatsApp(phone, t1)
         if (ok) {
+          await rememberAuto(supabase, userId, t1, lastSentId)
           await new Promise((r) => setTimeout(r, 1500))
-          if (!(await sendWhatsApp(phone, dueParts.join('\n\n')))) console.error('[ELOS-DIGEST] segunda mensagem falhou')
+          const t2 = dueParts.join('\n\n')
+          if (await sendWhatsApp(phone, t2)) await rememberAuto(supabase, userId, t2, lastSentId)
+          else console.error('[ELOS-DIGEST] segunda mensagem falhou')
         }
       } else {
-        ok = await sendWhatsApp(phone, [...parts, ...dueParts].join('\n\n'))
+        const t3 = [...parts, ...dueParts].join('\n\n')
+        ok = await sendWhatsApp(phone, t3)
+        if (ok) await rememberAuto(supabase, userId, t3, lastSentId)
       }
       if (ok) {
         sent++
