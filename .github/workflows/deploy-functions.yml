@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Publicar as funcoes
         run: |
-          for f in whatsapp-webhook asaas-webhook morning-digest agenda-reminders trial-billing; do
+          for f in whatsapp-webhook asaas-webhook morning-digest agenda-reminders trial-billing set-credentials; do
             echo "Publicando $f"
             npx --yes supabase@latest functions deploy "$f" --remote="$PROJECT_REF" --no-verify-jwt --yes
           done

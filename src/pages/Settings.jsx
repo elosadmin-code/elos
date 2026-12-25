@@ -46,6 +46,46 @@ export default function Settings({ user }) {
     }
   }
 
+  const hasRealEmail = !!user?.email && !user.email.endsWith('.invalid')
+  const [credEmail, setCredEmail] = useState('')
+  const [credPass, setCredPass] = useState('')
+  const [savingCred, setSavingCred] = useState(false)
+  const [credMsg, setCredMsg] = useState({ type: '', text: '' })
+
+  useEffect(() => {
+    if (hasRealEmail) setCredEmail(user.email)
+  }, [hasRealEmail, user?.email])
+
+  async function handleSaveCred(e) {
+    e.preventDefault()
+    setCredMsg({ type: '', text: '' })
+    if (credPass.length < 6) {
+      setCredMsg({ type: 'error', text: 'A senha precisa ter pelo menos 6 caracteres.' })
+      return
+    }
+    setSavingCred(true)
+    try {
+      const { data, error } = await supabase.functions.invoke('set-credentials', {
+        body: { email: credEmail, password: credPass },
+      })
+      if (error || data?.error) {
+        let msg = data?.error
+        if (!msg && error?.context?.json) {
+          try { msg = (await error.context.json())?.error } catch (_e) { /* sem corpo */ }
+        }
+        setCredMsg({ type: 'error', text: msg || 'Não consegui salvar agora. Tente de novo.' })
+      } else {
+        setCredPass('')
+        setCredMsg({ type: 'success', text: 'Pronto! Da próxima vez entre com este e-mail e essa senha.' })
+        await supabase.auth.refreshSession()
+      }
+    } catch (_e) {
+      setCredMsg({ type: 'error', text: 'Não consegui salvar agora. Tente de novo.' })
+    } finally {
+      setSavingCred(false)
+    }
+  }
+
   async function handleLogout() {
     await supabase.auth.signOut()
   }
@@ -54,6 +94,45 @@ export default function Settings({ user }) {
     <div className="page">
       <div className="page-header">
         <h1 className="page-title">Configurações</h1>
+      </div>
+
+      {/* Acesso ao painel */}
+      <div className="settings-section">
+        <h2 className="settings-section-title">Entrar com e-mail e senha</h2>
+        <div className="settings-card">
+          <div className="settings-wa-block">
+            <p className="settings-wa-desc">
+              {hasRealEmail
+                ? 'Troque sua senha quando quiser. Mínimo de 6 caracteres, sem exigência de letra maiúscula, número ou símbolo.'
+                : 'Defina um e-mail e uma senha para entrar no painel sem depender do link do WhatsApp. Mínimo de 6 caracteres, sem exigência de letra maiúscula, número ou símbolo.'}
+            </p>
+            <form className="settings-cred-form" onSubmit={handleSaveCred}>
+              <input
+                className="settings-wa-input"
+                type="email"
+                inputMode="email"
+                autoComplete="username"
+                placeholder="seu@email.com"
+                value={credEmail}
+                onChange={(e) => setCredEmail(e.target.value)}
+                required
+              />
+              <input
+                className="settings-wa-input"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Nova senha"
+                value={credPass}
+                onChange={(e) => setCredPass(e.target.value)}
+                required
+              />
+              <button className="settings-wa-btn" type="submit" disabled={savingCred || !credEmail || !credPass}>
+                {savingCred ? 'Salvando...' : 'Salvar'}
+              </button>
+            </form>
+            {credMsg.text && <p className={`settings-wa-msg ${credMsg.type}`}>{credMsg.text}</p>}
+          </div>
+        </div>
       </div>
 
       {/* WhatsApp */}

@@ -117,3 +117,12 @@
 }
 .settings-wa-msg.success { color: var(--green, #4caf7d); }
 .settings-wa-msg.error   { color: var(--red); }
+
+.settings-cred-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 360px;
+  margin-top: 12px;
+}
+.settings-cred-form .settings-wa-input { width: 100%; box-sizing: border-box; }

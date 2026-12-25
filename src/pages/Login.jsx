@@ -75,7 +75,7 @@ export default function Login({ linkError = false }) {
         </form>
 
         <p className="login-switch">
-          Sem senha? Mande <strong>painel</strong> para o Elos no WhatsApp e receba seu link de acesso.
+          Primeiro acesso ou esqueceu a senha? Mande <strong>painel</strong> para o Elos no WhatsApp e receba seu link. Depois, em Config, defina e-mail e senha.
         </p>
       </div>
     </div>
