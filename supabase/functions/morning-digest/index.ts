@@ -299,7 +299,24 @@ serve(async (req) => {
           const old = !histAt || now - histAt > DAY
           const ddmm = histAt ? new Date(histAt).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' }) : ''
           let tail = ''
-          if (old && ((step && REL_WORDS.test(step)) || (!step && short && REL_WORDS.test(short)))) {
+          // Passo com data que ja passou: diz isso claramente em vez de repetir uma data velha como se fosse futura
+          let pastDays = 0
+          let pastLabel = ''
+          {
+            const dm = step.match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/)
+            if (dm) {
+              const b = new Date(now - 3 * 3600000)
+              const today0 = Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate())
+              let yy = dm[3] ? (dm[3].length === 2 ? 2000 + Number(dm[3]) : Number(dm[3])) : b.getUTCFullYear()
+              let cand = Date.UTC(yy, Number(dm[2]) - 1, Number(dm[1]))
+              if (!dm[3] && cand - today0 > 180 * DAY) cand = Date.UTC(yy - 1, Number(dm[2]) - 1, Number(dm[1]))
+              const diff = Math.round((today0 - cand) / DAY)
+              if (diff >= 1 && diff < 400) { pastDays = diff; pastLabel = `${dm[1].padStart(2, '0')}/${dm[2].padStart(2, '0')}` }
+            }
+          }
+          if (pastDays > 0) {
+            tail = `. Previsto para ${pastLabel}, há ${pastDays} ${pastDays === 1 ? 'dia' : 'dias'}`
+          } else if (old && ((step && REL_WORDS.test(step)) || (!step && short && REL_WORDS.test(short)))) {
             tail = ddmm ? `. Última conversa em ${ddmm}` : ''
           } else tail = step ? `. Próximo passo: ${step}` : short ? `. Última vez: ${short}` : ''
           const dias = d.daysSince === 1 ? 'dia' : 'dias'

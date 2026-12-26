@@ -94,7 +94,7 @@ serve(async (req) => {
       .is('notified_at', null)
       .not('notify_at', 'is', null)
       .lte('notify_at', new Date(now).toISOString())
-      .gt('event_at', new Date(now).toISOString())
+      .gt('event_at', new Date(now - 10 * 60000).toISOString())
       .order('notify_at', { ascending: true })
       .limit(50)
     if (error) throw error
@@ -105,9 +105,10 @@ serve(async (req) => {
       if (!prof?.whatsapp_number || isElosLine(prof.whatsapp_number)) continue
       if (!accessFor(prof as any, now).ok) continue // sem acesso: sem lembrete
 
-      const mins = Math.max(1, Math.round((Date.parse(it.event_at) - now) / 60000))
+      const diffMin = Math.round((Date.parse(it.event_at) - now) / 60000)
+      const mins = Math.max(1, diffMin)
       const quando = mins >= 90 ? `daqui a ${Math.round(mins / 60)}h` : mins >= 60 ? 'daqui a 1h' : `daqui a ${mins} min`
-      const lines = [`⏰ *${it.title}*`, `${quando}, às ${hhmm(it.event_at)}`]
+      const lines = [`⏰ *${it.title}*`, diffMin <= 1 ? `Agora, às ${hhmm(it.event_at)}` : `${quando}, às ${hhmm(it.event_at)}`]
 
       if (it.contact_id) {
         const { data: c } = await supabase.from('contacts').select('name, company').eq('id', it.contact_id).maybeSingle()
