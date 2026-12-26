@@ -218,7 +218,7 @@ serve(async (req) => {
     let messageType = 'TEXT'
     if (Array.isArray(body.contents) && body.contents.length > 0) {
       const c = body.contents[0]
-      console.log('[ELOS] content[0]:', JSON.stringify(c))
+      console.log('[ELOS] content[0]:', JSON.stringify({ cls: c?.['@class'], type: c?.type, identifier: c?.identifier, message_id_reply: c?.message_id_reply, keys: Object.keys(c || {}), texto_len: typeof c?.message === 'string' ? c.message.length : 0 }))
       messageText = c.TEXT || c.text || c.body || c.message || c.content || c.value || ''
       if (!messageText && c.external_information) {
         const ei = c.external_information
@@ -314,7 +314,7 @@ serve(async (req) => {
         c0.external_information?.url || c0.external_information?.mediaUrl ||
         body.metadata?.audioUrl || body.metadata?.url || ''
 
-      console.log('[ELOS] Audio URL:', audioUrl, '| MIME:', audioMime)
+      console.log('[ELOS] Audio host:', (() => { try { return new URL(audioUrl).hostname } catch { return 'invalida' } })(), '| MIME:', audioMime)
 
       if (!audioUrl) {
         return ok({ skipped: 'audio_no_url' })
@@ -329,12 +329,41 @@ serve(async (req) => {
 
       try {
         // 1. Download do áudio
-        const audioResp = await fetch(audioUrl)
+        // Seguranca: so HTTPS e so hospedagens conhecidas de midia (Backblaze da Z-API); sem IP direto, com limite de tempo e de tamanho.
+        const hostOk = (() => {
+          try {
+            const x = new URL(audioUrl)
+            if (x.protocol !== 'https:') return false
+            const h = x.hostname.toLowerCase()
+            return ['backblazeb2.com', 'z-api.io'].some((d) => h === d || h.endsWith('.' + d))
+          } catch { return false }
+        })()
+        if (!hostOk) {
+          console.error('[ELOS] ===ERRO_AUDIO_HOST=== host nao permitido:', (() => { try { return new URL(audioUrl).hostname } catch { return 'invalida' } })())
+          return ok({ skipped: 'audio_host_not_allowed' })
+        }
+        const MAX_AUDIO = 25 * 1024 * 1024
+        const audioResp = await fetch(audioUrl, { signal: AbortSignal.timeout(20000) })
         if (!audioResp.ok) {
           console.error('[ELOS] Audio download falhou:', audioResp.status)
           return ok({ skipped: 'audio_download_failed', status: audioResp.status })
         }
-        const audioBuffer = await audioResp.arrayBuffer()
+        if (Number(audioResp.headers.get('content-length') || 0) > MAX_AUDIO) {
+          return ok({ skipped: 'audio_too_big' })
+        }
+        const rd = audioResp.body?.getReader()
+        if (!rd) return ok({ skipped: 'audio_empty' })
+        const parts: Uint8Array[] = []
+        let got = 0
+        while (true) {
+          const { done, value } = await rd.read()
+          if (done) break
+          got += value.length
+          if (got > MAX_AUDIO) { await rd.cancel(); return ok({ skipped: 'audio_too_big' }) }
+          parts.push(value)
+        }
+        const audioBuffer = new Uint8Array(got)
+        { let off = 0; for (const pt of parts) { audioBuffer.set(pt, off); off += pt.length } }
         const ct = audioResp.headers.get('content-type') || 'audio/ogg'
         audioMime = ct.split(';')[0].trim()
         console.log('[ELOS] Audio ok:', audioBuffer.byteLength, 'bytes, mime:', audioMime)
@@ -355,16 +384,16 @@ serve(async (req) => {
           body: formData
         })
         const groqData = await groqResp.json()
-        console.log('[ELOS] Groq status:', groqResp.status, '| resposta:', JSON.stringify(groqData).slice(0, 300))
+        console.log('[ELOS] Groq status:', groqResp.status)
         if (!groqResp.ok) {
-          console.error('[ELOS] Groq erro:', JSON.stringify(groqData))
-          return ok({ skipped: 'groq_error', status: groqResp.status, detail: JSON.stringify(groqData).slice(0, 200) })
+          console.error('[ELOS] Groq erro:', groqResp.status, String(groqData?.error?.type ?? groqData?.error?.code ?? '').slice(0, 80))
+          return ok({ skipped: 'groq_error', status: groqResp.status })
         }
         messageText = groqData.text || ''
         console.log('[ELOS] Transcrição Groq, tamanho:', messageText.length)
       } catch (e) {
         console.error('[ELOS] Audio/Groq error:', String(e))
-        return ok({ skipped: 'audio_error', error: String(e) })
+        return ok({ skipped: 'audio_error' })
       }
     }
 
@@ -2131,7 +2160,7 @@ serve(async (req) => {
 
   } catch (error) {
     console.error('[ELOS] Erro geral:', String(error))
-    return new Response(JSON.stringify({ error: String(error) }), {
+    return new Response(JSON.stringify({ error: 'internal_error' }), {
       status: 500, headers: { 'Content-Type': 'application/json' }
     })
   }
