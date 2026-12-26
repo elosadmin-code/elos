@@ -1186,7 +1186,7 @@ serve(async (req) => {
         else console.log('[ELOS] ===CARTAO_ULTIMO_CONTATO===')
       }
       const first = (label || 'essa pessoa').split(' ')[0]
-      await replyToUser(`Guardei ${label}${fmt}${ci.org && !existing ? `, ${ci.org}` : ''}.\n\nMe conta quem é ${first} e quando quer retomar, por texto ou áudio. Por exemplo: "gerente de marketing, retomar na quarta".`)
+      await replyToUser(`✅ *Contato guardado*\n👤 ${label}${fmt}${ci.org && !existing ? `, ${ci.org}` : ''}\n\nMe conta quem é ${first} e quando quer retomar, por texto ou áudio. Por exemplo: "gerente de marketing, retomar na quarta".`)
       return ok({ action: 'card_saved', userId })
     }
 
@@ -2155,7 +2155,7 @@ serve(async (req) => {
         await supabase.from('processed_messages').delete().or(`msg_key.like.nxt:${userId}:%,msg_key.like.pick:${userId}:%,msg_key.like.pdel:${userId}:%`)
         const { error: nxErr } = await supabase.from('processed_messages').insert({ msg_key: `nxt:${userId}:${noted[0].contactId}` })
         if (!nxErr) {
-          noteBlock += `\n\nQuando retomamos com *${noted[0].name}*?\n1) 3 dias\n2) 7 dias\n3) 30 dias\n4) outro: escreva, por exemplo, 12 dias\nSe não responder, volto em 30 dias.`
+          noteBlock += `\n\n⏰ Quando retomamos com *${noted[0].name}*?\n1) 3 dias   2) 7 dias   3) 30 dias\nOu escreva o prazo, por exemplo: 12 dias. Sem resposta, volto em 30.`
         }
       }
       if (subjectOnly.length > 0 && noted.length > 0) {
