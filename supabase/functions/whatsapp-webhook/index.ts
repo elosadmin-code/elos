@@ -378,6 +378,26 @@ serve(async (req) => {
         formData.append('file', new Blob([audioBuffer], { type: audioMime }), 'audio.ogg')
         formData.append('model', 'whisper-large-v3-turbo')
         formData.append('language', 'pt')
+        // Dica de vocabulario para o Whisper: nomes e empresas que o usuario ja cadastrou (ex: "Castro Tax", nao "Castro Tex")
+        try {
+          const bp = senderPhone.replace(/^55/, '')
+          const { data: pf } = await supabase.from('profiles').select('id').or(`whatsapp_number.eq.55${bp},whatsapp_number.eq.${bp}`).maybeSingle()
+          if (pf?.id) {
+            const { data: cts } = await supabase.from('contacts').select('name, company').eq('user_id', pf.id).order('created_at', { ascending: false }).limit(60)
+            const seen = new Set<string>()
+            const terms: string[] = []
+            for (const c of cts ?? []) {
+              for (const v of [c.name, c.company]) {
+                const t = String(v ?? '').replace(/[\u0000-\u001f"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40)
+                const k = t.toLowerCase()
+                if (t.length >= 2 && !seen.has(k)) { seen.add(k); terms.push(t) }
+              }
+            }
+            let hint = ''
+            for (const t of terms) { if ((hint + t).length > 520) break; hint += (hint ? ', ' : '') + t }
+            if (hint) formData.append('prompt', `Conversa de negócios em português do Brasil. Nomes e empresas que podem aparecer: ${hint}.`)
+          }
+        } catch (_e) { /* sem dica, a transcricao segue normal */ }
         const groqResp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${groqKey}` },
@@ -568,16 +588,13 @@ serve(async (req) => {
         } catch (_e) { /* aviso ao convidante e best effort */ }
       }
       await sendOmniTo(
-        `Bem-vindo ao Elos! 👋\n\n` +
-        `Depois de falar com alguém, me conta por texto ou por áudio. Por exemplo:\n\n` +
-        `"Falei com a Ana, diretora da Lumina. Quero retomar na sexta."\n\n` +
-        `Eu guardo o contexto e te lembro na hora certa. Todo dia de manhã te mando um resumo.\n\n` +
-        `Para ver seus contatos no navegador, é só mandar *painel*.\n\n` +
+        `Oi, aqui é o Elos. 👋\n\n` +
+        `Experimente agora: toque no + (ou no clipe) e envie um *contato salvo no seu celular*. Depois me diga, por texto ou áudio, quem é e quando quer retomar.\n\n` +
+        `Exemplo: "Silvio, dono da Baú Distribuidora. Falar de novo dia 20/1."\n\n` +
         (isFounderInvite
-          ? `Você entrou como fundador do Elos, com acesso liberado.\n\n`
-          : `Você tem 7 dias grátis, sem cartão.\n\n`) +
-        `Ao continuar, você concorda com os Termos de Uso (useelos.com/termos) e a Política de Privacidade (useelos.com/privacidade).\n\n` +
-        `Já pode mandar o primeiro contato.`
+          ? `Você entrou como fundador do Elos, com acesso liberado.\n`
+          : `7 dias grátis, sem cartão.\n`) +
+        `Ao continuar, você aceita os Termos e a Política de Privacidade: useelos.com/termos`
       )
       // "Já quero assinar": quem chega pelo link de assinatura recebe logo a escolha do plano
       if (!isFounderInvite && /assinar/.test(typed)) {
@@ -2158,7 +2175,7 @@ serve(async (req) => {
       // Dicas, uma unica vez, logo depois do primeiro contato registrado (a pessoa ja viu o valor)
       if (noted.length > 0 && parts.length > 0 && (await claimMessage(`tips:${userId}`))) {
         try {
-          await replyToUser('Duas dicas rápidas:\n\n• Mande *painel* e eu te envio o link para abrir seus contatos no navegador.\n• Mande *convidar* e eu te passo o seu link para trazer alguém.')
+          await replyToUser('Quer ver tudo isso no navegador? Mande *painel* e eu te envio o link.')
         } catch (_e) { /* dica e best effort */ }
       }
       console.log('[ELOS] ===RESUMO===', JSON.stringify({ acoes: actionList.length, notas: noted.length, respostas: replies.length }))

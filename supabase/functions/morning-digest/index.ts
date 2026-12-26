@@ -142,7 +142,7 @@ serve(async (req) => {
   try {
     const { data: profiles, error: pErr } = await supabase
       .from('profiles')
-      .select('id, whatsapp_number, subscription_status, trial_ends_at, paid_until')
+      .select('id, whatsapp_number, subscription_status, trial_ends_at, paid_until, created_at')
       .not('whatsapp_number', 'is', null)
     if (pErr) throw pErr
 
@@ -348,6 +348,15 @@ serve(async (req) => {
       }
       if (ok) {
         sent++
+        // Convite: so a partir do 2o dia de uso, depois de a pessoa ja ter visto valor (e uma unica vez)
+        try {
+          const age = now - Date.parse(String((profile as any).created_at ?? ''))
+          if (Number.isFinite(age) && age >= 2 * DAY && (await claim(`invtip:${userId}`))) {
+            await new Promise((r) => setTimeout(r, 1500))
+            const tip = 'Se o Elos está ajudando, mande *convidar* e eu te passo o seu link para trazer alguém de confiança.'
+            if (await sendWhatsApp(phone, tip)) await rememberAuto(supabase, userId, tip, lastSentId)
+          }
+        } catch (_e) { /* convite e best effort */ }
         for (const d of dueShown) {
           if (d.next) await supabase.from('cadences').update(d.next).eq('contact_id', d.contactId).eq('user_id', userId)
         }
