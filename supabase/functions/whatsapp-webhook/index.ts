@@ -376,8 +376,9 @@ serve(async (req) => {
         }
         const formData = new FormData()
         formData.append('file', new Blob([audioBuffer], { type: audioMime }), 'audio.ogg')
-        formData.append('model', 'whisper-large-v3-turbo')
+        formData.append('model', 'whisper-large-v3')
         formData.append('language', 'pt')
+        formData.append('temperature', '0')
         // Dica de vocabulario para o Whisper: nomes e empresas que o usuario ja cadastrou (ex: "Castro Tax", nao "Castro Tex")
         try {
           const bp = senderPhone.replace(/^55/, '')
@@ -398,11 +399,21 @@ serve(async (req) => {
             if (hint) formData.append('prompt', `Conversa de negócios em português do Brasil. Nomes e empresas que podem aparecer: ${hint}.`)
           }
         } catch (_e) { /* sem dica, a transcricao segue normal */ }
-        const groqResp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        let groqResp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${groqKey}` },
           body: formData
         })
+        if (!groqResp.ok) {
+          // plano B: modelo mais rapido, para o audio nunca ficar sem resposta
+          console.error('[ELOS] Groq large-v3 falhou, status:', groqResp.status, 'tentando turbo')
+          formData.set('model', 'whisper-large-v3-turbo')
+          groqResp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${groqKey}` },
+            body: formData
+          })
+        }
         const groqData = await groqResp.json()
         console.log('[ELOS] Groq status:', groqResp.status)
         if (!groqResp.ok) {
@@ -1586,6 +1597,27 @@ serve(async (req) => {
         return `Não consegui ajustar ${target.name} agora. Tenta de novo em instantes.`
       }
 
+      // Nome corrigido: o compromisso pendente que citava o nome antigo passa a citar o novo
+      if (fields.name) {
+        try {
+          const oldN = String(target.name ?? '').trim()
+          if (oldN.length >= 2) {
+            const esc = oldN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+            const rx = new RegExp(`(^|[^A-Za-zÀ-ÿ])${esc}(?![A-Za-zÀ-ÿ])`, 'gi')
+            const { data: pend } = await supabase.from('agenda_items').select('id, title, contact_id')
+              .eq('user_id', userId).is('notified_at', null)
+              .gte('event_at', new Date(Date.now() - 24 * 3600000).toISOString()).limit(200)
+            for (const it of pend ?? []) {
+              if (!rx.test(String(it.title))) { rx.lastIndex = 0; continue }
+              rx.lastIndex = 0
+              const novo = String(it.title).replace(rx, (_m: string, pre: string) => `${pre}${fields.name}`)
+              await supabase.from('agenda_items').update({ title: novo }).eq('id', it.id).eq('user_id', userId)
+              console.log('[ELOS] ===AGENDA_TITULO_RENOMEADO===', it.id)
+            }
+          }
+        } catch (e) { console.error('[ELOS] ===ERRO_RENOMEAR_AGENDA===', String(e)) }
+      }
+
       const label: any = { name: 'Nome', role: 'Cargo', company: 'Empresa' }
       const lines = Object.keys(fields).map((k) => `${label[k]}: ${target[k] ?? 'vazio'} → ${fields[k] ?? 'vazio'}`)
       const updReply = `✏️ *Ajustado no Elos*\n${target.name}\n${lines.join('\n')}`
@@ -1645,8 +1677,45 @@ serve(async (req) => {
       if (!full && !dateOnly) {
         return `Anotei *${title}*, mas não entendi quando. Me diga o dia e a hora, por exemplo: "amanhã às 13h30".`
       }
-      const eventAt = new Date(full ? `${when.slice(0, 16)}:00-03:00` : `${when}T09:00:00-03:00`)
+      let whenFix = when
+      // DEFESA DE DATA: o modelo as vezes erra "amanha"/"hoje". Palavra inequivoca na mensagem manda mais que o modelo.
+      let dataCorrigida = false
+      let rolouParaAmanha = false
+      try {
+        const brDay = (ms: number): string => new Date(ms - 3 * 3600000).toISOString().slice(0, 10)
+        const nrm = keyOf(String(messageText))
+        const temExplicito = /\b\d{1,2}\s*\/\s*\d{1,2}\b|\b(segunda|terca|quarta|quinta|sexta|sabado|domingo)\b|\bdia\s+\d{1,2}\b|\bsemana que vem\b|\bproxim[ao]\b/.test(nrm)
+        if (!temExplicito) {
+          const dep = /\bdepois de amanha\b/.test(nrm)
+          const ama = !dep && /\bamanha\b/.test(nrm)
+          const hoj = /\bhoje\b/.test(nrm)
+          const off = (dep && !ama && !hoj) ? 2 : (ama && !hoj) ? 1 : (hoj && !ama && !dep) ? 0 : null
+          if (off !== null) {
+            const esperado = brDay(Date.now() + off * 86400000)
+            if (when.slice(0, 10) !== esperado) {
+              whenFix = esperado + when.slice(10)
+              dataCorrigida = true
+              console.log('[ELOS] ===DATA_CORRIGIDA_PELA_PALAVRA===', JSON.stringify({ modelo: when.slice(0, 10), esperado, off }))
+            }
+          }
+        }
+        console.log('[ELOS] ===FLAGS_DATA===', JSON.stringify({ tem_amanha: /\bamanha\b/.test(nrm), tem_a_manha: /\ba manha\b/.test(nrm), tem_hoje: /\bhoje\b/.test(nrm), explicito: temExplicito }))
+      } catch (_e) { /* sem defesa extra */ }
+      let eventAt = new Date(full ? `${whenFix.slice(0, 16)}:00-03:00` : `${whenFix}T09:00:00-03:00`)
       if (isNaN(eventAt.getTime())) return `Não entendi a data de *${title}*. Me diga o dia e a hora de novo.`
+      // Nunca gravar compromisso no passado
+      {
+        const agoraMs = Date.now()
+        if (full && eventAt.getTime() < agoraMs - 2 * 60000) {
+          const atras = agoraMs - eventAt.getTime()
+          if (atras < 20 * 3600000) { eventAt = new Date(eventAt.getTime() + 86400000); rolouParaAmanha = true; console.log('[ELOS] ===HORARIO_PASSADO_ROLOU===') }
+          else return `Esse horário de *${title}* já passou. Me diga o dia e a hora de novo, por exemplo: "amanhã às 10h".`
+        } else if (!full) {
+          const hojeBr = new Date(agoraMs - 3 * 3600000).toISOString().slice(0, 10)
+          if (whenFix < hojeBr) return `Essa data de *${title}* já passou. Me diga o dia de novo.`
+        }
+      }
+      void dataCorrigida
       let contactId: string | null = null
       const cn = cleanVal(act.contact_name)
       if (cn) {
@@ -1726,9 +1795,10 @@ serve(async (req) => {
       const diaFmt = `${wdShort.charAt(0).toUpperCase()}${wdShort.slice(1)}, ${fmt(eventAt, { day: '2-digit', month: '2-digit' })}`
       // So pede para conferir o horario quando o usuario NAO disse a hora de forma explicita
       const horaDita = /\d\s*(h|hs|horas?|:)\s*\d{0,2}|\bmeio[\s-]?dia\b|\bmeia[\s-]?noite\b/i.test(String(messageText))
-      const aviso = notifyAt
+      const avisoBase = notifyAt
         ? `⏰ Te aviso às ${fmt(notifyAt, { hour: '2-digit', minute: '2-digit' }).replace(':', 'h').replace(/h00$/, 'h')}`
         : (full ? '⏰ É daqui a pouco, então não vou te avisar antes.' : '⏰ Te lembro na manhã do dia, junto com o resumo das 7h30.')
+      const aviso = rolouParaAmanha ? `${avisoBase}\nEsse horário de hoje já tinha passado, então marquei para amanhã.` : avisoBase
       // Madrugada: "amanhã" dito entre 0h e 4h costuma significar o dia que ainda não terminou para quem está acordado
       let nightAsk = ''
       try {
@@ -2175,7 +2245,8 @@ serve(async (req) => {
           `✅ *Registrado no Elos*`,
           `👤 ${who}`,
           `📝 ${n.note}`,
-          n.cadence ? `📅 Próximo contato em ${n.cadence} ${Number(n.cadence) === 1 ? 'dia' : 'dias'}` : ''
+          n.cadence ? `📅 Próximo contato em ${n.cadence} ${Number(n.cadence) === 1 ? 'dia' : 'dias'}` : '',
+          (messageType === 'AUDIO' && n.created) ? 'Se o nome não estiver correto, me diga como é.' : ''
         ].filter(Boolean).join('\n')
       } else if (noted.length > 1) {
         noteBlock = `✅ *Registrei ${noted.length} contatos no Elos*\n` + noted.map((n) =>
