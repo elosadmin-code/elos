@@ -1687,9 +1687,11 @@ serve(async (req) => {
         const temExplicito = /\b\d{1,2}\s*\/\s*\d{1,2}\b|\b(segunda|terca|quarta|quinta|sexta|sabado|domingo)\b|\bdia\s+\d{1,2}\b|\bsemana que vem\b|\bproxim[ao]\b/.test(nrm)
         if (!temExplicito) {
           const dep = /\bdepois de amanha\b/.test(nrm)
-          const ama = !dep && /\bamanha\b/.test(nrm)
+          const sobra = nrm.replace(/\bdepois de amanha\b/g, ' ')
+          const ama = /\bamanha\b/.test(sobra)
           const hoj = /\bhoje\b/.test(nrm)
-          const off = (dep && !ama && !hoj) ? 2 : (ama && !hoj) ? 1 : (hoj && !ama && !dep) ? 0 : null
+          // mais de uma referencia de dia na frase: ambiguo, confia no modelo
+          const off = (dep && !ama && !hoj) ? 2 : (ama && !dep && !hoj) ? 1 : (hoj && !ama && !dep) ? 0 : null
           if (off !== null) {
             const esperado = brDay(Date.now() + off * 86400000)
             if (when.slice(0, 10) !== esperado) {
