@@ -1814,6 +1814,20 @@ serve(async (req) => {
       p.contact_company = normCompany(p.contact_company)
       let contactId: string | null = null
       let created = false
+      // Lista de contatos do usuario: com tentativa extra e FALHA FECHADA. Se a consulta falhar, nao cria contato novo
+      // (antes, uma falha momentanea virava "ninguem cadastrado" e gerava contato duplicado).
+      let _peopleCache: any[] | null = null
+      const loadPeople = async (): Promise<any[]> => {
+        if (_peopleCache) return _peopleCache
+        for (let i = 0; i < 3; i++) {
+          const { data, error } = await supabase.from('contacts').select('id, name, role, company')
+            .eq('user_id', userId).order('created_at', { ascending: false }).limit(2000)
+          if (!error) { _peopleCache = data ?? []; return _peopleCache }
+          console.error('[ELOS] ===ERRO_LISTA_CONTATOS===', i + 1, JSON.stringify(error).slice(0, 200))
+          await new Promise((r) => setTimeout(r, 400 * (i + 1)))
+        }
+        throw new Error('lista_contatos_indisponivel')
+      }
 
       if (p.contact_phone) {
         const phone = cleanPhone(p.contact_phone)
@@ -1835,8 +1849,7 @@ serve(async (req) => {
 
       if (!contactId && p.contact_name) {
         const nk2 = (v: any): string => keyOf(String(v ?? '')).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
-        const { data: allC } = await supabase.from('contacts').select('id, name, role, company')
-          .eq('user_id', userId).order('created_at', { ascending: false }).limit(2000)
+        const allC = await loadPeople()
         const people2: any[] = allC ?? []
         const t2 = nk2(p.contact_name)
         const tt2 = t2.split(' ').filter(Boolean)
@@ -1856,6 +1869,8 @@ serve(async (req) => {
           p.contact_name = c.name
           const enrichFields: any = {}
           if (p.contact_role && !c.role) enrichFields.role = p.contact_role
+          // cargo dito de forma mais completa ("Fundador" -> "Fundador e Advogado Tributarista") substitui o antigo
+          else if (p.contact_role && c.role && p.contact_role.length > c.role.length && keyOf(p.contact_role).includes(keyOf(c.role))) enrichFields.role = p.contact_role
           if (p.contact_company && !c.company) enrichFields.company = p.contact_company
           if (Object.keys(enrichFields).length > 0) await supabase.from('contacts').update(enrichFields).eq('id', c.id)
         }
@@ -1868,8 +1883,7 @@ serve(async (req) => {
         const toks = (v: any): string[] => nk4(v).split(' ').filter((w) => w && !STOP.has(w))
         const nt = toks(p.contact_name)
         if (nt.length >= 2) {
-          const { data: allQ } = await supabase.from('contacts').select('id, name, role, company')
-            .eq('user_id', userId).order('created_at', { ascending: false }).limit(2000)
+          const allQ = await loadPeople()
           const sameW4 = (a: string, b: string): boolean => a === b || phon(a) === phon(b)
           const loose = (a: string, b: string): boolean => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)))
           const newCo = toks(p.contact_company)
@@ -1905,8 +1919,7 @@ serve(async (req) => {
         const nk3 = (v: any): string => keyOf(String(v ?? '')).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
         const toks3 = nk3(p.contact_name).split(' ').filter(Boolean)
         if (toks3.length >= 2) {
-          const { data: allP } = await supabase.from('contacts').select('id, name, role, company')
-            .eq('user_id', userId).order('created_at', { ascending: false }).limit(2000)
+          const allP = await loadPeople()
           const sameW = (a: string, b: string): boolean => a === b || phon(a) === phon(b)
           const near3 = (allP ?? []).filter((x: any) => {
             const nt = nk3(x.name).split(' ').filter(Boolean)
@@ -2118,7 +2131,14 @@ serve(async (req) => {
             console.log('[ELOS] ===SO_ASSUNTO_IGNORADO===', act.contact_name)
             continue
           }
-          const r = await doNote(act)
+          let r: NoteRes
+          try {
+            r = await doNote(act)
+          } catch (e) {
+            console.error('[ELOS] ===ERRO_NOTA===', String(e).slice(0, 200))
+            replies.push('Tive um problema para consultar seus contatos agora e não registrei esta anotação. Me mande de novo em instantes.')
+            continue
+          }
           if (r.reply) replies.push(r.reply)
           else if (r.name) noted.push(r)
         }
