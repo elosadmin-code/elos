@@ -84,7 +84,10 @@ serve(async (req) => {
   const minutesOfDay = brt.getUTCHours() * 60 + brt.getUTCMinutes()
   // Madrugada (22h as 6h): so avisos automaticos de antecedencia ficam em silencio.
   // Aviso que o usuario pediu na hora exata ("me avise as 22h") sempre sai.
-  const quiet = minutesOfDay >= 22 * 60 || minutesOfDay < 6 * 60
+  // Desligado a pedido do dono: todo aviso de agenda existe porque o usuario marcou, entao ele sai a qualquer hora.
+  // Para voltar o silencio, mude QUIET_HOURS_ON para true.
+  const QUIET_HOURS_ON = false
+  const quiet = QUIET_HOURS_ON && (minutesOfDay >= 22 * 60 || minutesOfDay < 6 * 60)
 
   let sent = 0
   try {
