@@ -82,9 +82,9 @@ serve(async (req) => {
   const now = Date.now()
   const brt = new Date(now - BRT_OFFSET)
   const minutesOfDay = brt.getUTCHours() * 60 + brt.getUTCMinutes()
-  if (minutesOfDay >= 22 * 60 || minutesOfDay < 6 * 60) {
-    return new Response(JSON.stringify({ ok: true, quiet: true }), { headers: { 'Content-Type': 'application/json' } })
-  }
+  // Madrugada (22h as 6h): so avisos automaticos de antecedencia ficam em silencio.
+  // Aviso que o usuario pediu na hora exata ("me avise as 22h") sempre sai.
+  const quiet = minutesOfDay >= 22 * 60 || minutesOfDay < 6 * 60
 
   let sent = 0
   try {
@@ -100,6 +100,8 @@ serve(async (req) => {
     if (error) throw error
 
     for (const it of items ?? []) {
+      const exact = Date.parse(it.event_at) - Date.parse(it.notify_at) < 5 * 60000
+      if (quiet && !exact) continue
       if (!(await claim(`agn:${it.id}`))) continue
       const { data: prof } = await supabase.from('profiles').select('whatsapp_number, subscription_status, trial_ends_at, paid_until').eq('id', it.user_id).maybeSingle()
       if (!prof?.whatsapp_number || isElosLine(prof.whatsapp_number)) continue
