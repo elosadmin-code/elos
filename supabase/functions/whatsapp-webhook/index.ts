@@ -320,6 +320,24 @@ serve(async (req) => {
         return ok({ skipped: 'audio_no_url' })
       }
 
+      // Se o audio falhar, o usuario precisa saber e poder reenviar
+      const audioFalhou = async (motivo: string): Promise<Response> => {
+        try {
+          await supabase.from('processed_messages').delete().eq('msg_key', audioKey)
+        } catch (_e) { /* melhor esforco */ }
+        try {
+          const secret = Deno.env.get('ZAPI_SECRET_KEY') || ''
+          const to = senderPhone.startsWith('55') ? senderPhone : `55${senderPhone}`
+          if (channelId && secret && !isElosLine(to)) {
+            await fetch(`https://api.omni.z-api.io/v1/channels/${channelId}/messages`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${secret}` },
+              body: JSON.stringify({ recipient: { identifier: to }, content: { type: 'TEXT', body: { message: 'Não consegui ouvir esse áudio. Pode mandar de novo? Se preferir, escreva por texto.' } } })
+            })
+          }
+        } catch (_e) { /* melhor esforco */ }
+        return ok({ skipped: motivo })
+      }
       // Trava anti-duplicidade ANTES de baixar e transcrever o audio
       const audioKey = msgId || `${senderPhone}|${audioUrl}`
       if (!(await claimMessage(audioKey))) {
@@ -346,7 +364,7 @@ serve(async (req) => {
         const audioResp = await fetch(audioUrl, { signal: AbortSignal.timeout(20000) })
         if (!audioResp.ok) {
           console.error('[ELOS] Audio download falhou:', audioResp.status)
-          return ok({ skipped: 'audio_download_failed', status: audioResp.status })
+          return await audioFalhou('audio_download_failed')
         }
         if (Number(audioResp.headers.get('content-length') || 0) > MAX_AUDIO) {
           return ok({ skipped: 'audio_too_big' })
@@ -372,7 +390,7 @@ serve(async (req) => {
         const groqKey = Deno.env.get('GROQ_API_KEY') || ''
         if (!groqKey) {
           console.error('[ELOS] GROQ_API_KEY não configurada!')
-          return ok({ skipped: 'no_groq_key' })
+          return await audioFalhou('no_groq_key')
         }
         const formData = new FormData()
         formData.append('file', new Blob([audioBuffer], { type: audioMime }), 'audio.ogg')
@@ -418,13 +436,13 @@ serve(async (req) => {
         console.log('[ELOS] Groq status:', groqResp.status)
         if (!groqResp.ok) {
           console.error('[ELOS] Groq erro:', groqResp.status, String(groqData?.error?.type ?? groqData?.error?.code ?? '').slice(0, 80))
-          return ok({ skipped: 'groq_error', status: groqResp.status })
+          return await audioFalhou('groq_error')
         }
         messageText = groqData.text || ''
         console.log('[ELOS] Transcrição Groq, tamanho:', messageText.length)
       } catch (e) {
         console.error('[ELOS] Audio/Groq error:', String(e))
-        return ok({ skipped: 'audio_error' })
+        return await audioFalhou('audio_error')
       }
     }
 
@@ -1710,11 +1728,17 @@ serve(async (req) => {
         const agoraMs = Date.now()
         if (full && eventAt.getTime() < agoraMs - 2 * 60000) {
           const atras = agoraMs - eventAt.getTime()
-          if (atras < 20 * 3600000) { eventAt = new Date(eventAt.getTime() + 86400000); rolouParaAmanha = true; console.log('[ELOS] ===HORARIO_PASSADO_ROLOU===') }
+          const msgExp = /\b\d{1,2}\s*\/\s*\d{1,2}\b|\b(segunda|terca|quarta|quinta|sexta|sabado|domingo)\b|\bdia\s+\d{1,2}\b|\bproxim[ao]\b|\bsemana que vem\b/.test(keyOf(String(messageText)))
+          const eraHoje = eventAt.toISOString().slice(0, 10) === new Date(agoraMs).toISOString().slice(0, 10) || atras < 20 * 3600000
+          if (atras < 20 * 3600000 && eraHoje && !msgExp) { eventAt = new Date(eventAt.getTime() + 86400000); rolouParaAmanha = true; console.log('[ELOS] ===HORARIO_PASSADO_ROLOU===') }
           else return `Esse horário de *${title}* já passou. Me diga o dia e a hora de novo, por exemplo: "amanhã às 10h".`
         } else if (!full) {
-          const hojeBr = new Date(agoraMs - 3 * 3600000).toISOString().slice(0, 10)
+          const brNow2 = new Date(agoraMs - 3 * 3600000)
+          const hojeBr = brNow2.toISOString().slice(0, 10)
           if (whenFix < hojeBr) return `Essa data de *${title}* já passou. Me diga o dia de novo.`
+          if (whenFix === hojeBr && (brNow2.getUTCHours() * 60 + brNow2.getUTCMinutes()) >= 7 * 60 + 30) {
+            return `Anotei *${title}* para hoje, mas o resumo das 7h30 já passou. Me diga a hora para eu te avisar, por exemplo: "hoje às 18h".`
+          }
         }
       }
       void dataCorrigida
@@ -1761,7 +1785,8 @@ serve(async (req) => {
           for (const w of mine) if (theirs.has(w)) inter++
           const jac = inter / Math.max(1, mine.size + theirs.size - inter)
           const ageMin = (nowMs - new Date(String(it.created_at)).getTime()) / 60000
-          if ((same && ageMin <= 30) || (corrige && (same || jac >= 0.5))) {
+          const mesmoDia = String(it.event_at).slice(0, 10) === eventAt.toISOString().slice(0, 10)
+          if ((same && ageMin <= 30 && (mesmoDia || corrige)) || (corrige && (same || jac >= 0.5))) {
             replacedOld = { id: String(it.id), event_at: String(it.event_at), all_day: !!it.all_day }
             break
           }
@@ -1801,6 +1826,14 @@ serve(async (req) => {
         ? `⏰ Te aviso às ${fmt(notifyAt, { hour: '2-digit', minute: '2-digit' }).replace(':', 'h').replace(/h00$/, 'h')}`
         : (full ? '⏰ É daqui a pouco, então não vou te avisar antes.' : '⏰ Te lembro na manhã do dia, junto com o resumo das 7h30.')
       const aviso = rolouParaAmanha ? `${avisoBase}\nEsse horário de hoje já tinha passado, então marquei para amanhã.` : avisoBase
+      let horaAmb = ''
+      try {
+        const hh = Number(fmt(eventAt, { hour: '2-digit', hour12: false }))
+        const periodo = /\b(manha|madrugada|tarde|noite|am|pm)\b/.test(keyOf(String(messageText)))
+        if (full && hh >= 13 && hh <= 18 && !periodo && /\b([1-6])\s*(h|hs|:|horas?)/i.test(String(messageText))) {
+          horaAmb = `\nEntendi ${hora} da tarde. Se era da manhã, me diga.`
+        }
+      } catch (_e) { /* sem nota */ }
       // Madrugada: "amanhã" dito entre 0h e 4h costuma significar o dia que ainda não terminou para quem está acordado
       let nightAsk = ''
       try {
@@ -1819,7 +1852,7 @@ serve(async (req) => {
         const ohora = fmt(od, { hour: '2-digit', minute: '2-digit' }).replace(':', 'h').replace(/h00$/, 'h')
         return [`📌 *Agenda corrigida*`, title, `🗓 ${diaFmt}${full ? ` · ${hora}` : ''}`, `(antes: ${odia}${ro.all_day ? '' : ` às ${ohora}`}, já removi)`, aviso].join('\n')
       }
-      return [`📌 *Anotado na sua agenda*`, title, `🗓 ${diaFmt}${full ? ` · ${hora}` : ''}`, aviso, ...(full && !horaDita ? ['Se o horário estiver errado, me diga o correto.'] : [])].join('\n') + nightAsk
+      return [`📌 *Anotado na sua agenda*`, title, `🗓 ${diaFmt}${full ? ` · ${hora}` : ''}`, aviso, ...(full && !horaDita ? ['Se o horário estiver errado, me diga o correto.'] : [])].join('\n') + horaAmb + nightAsk
     }
 
     // "me ajuda a escrever pro Fulano": rascunho de mensagem com base no historico do contato
@@ -2037,7 +2070,10 @@ serve(async (req) => {
         console.error('[ELOS] ===ERRO_NEXT_STEP===', JSON.stringify(histErr))
         ;({ error: histErr } = await supabase.from('contact_history').insert(histRow))
       }
-      if (histErr) console.error('[ELOS] ===ERRO_HISTORICO===', JSON.stringify(histErr))
+      if (histErr) {
+        console.error('[ELOS] ===ERRO_HISTORICO===', JSON.stringify(histErr))
+        throw new Error('historico_nao_gravado')
+      }
 
       const { data: cadence } = await supabase.from('cadences').select('id, interval_days')
         .eq('contact_id', contactId).maybeSingle()
@@ -2048,16 +2084,20 @@ serve(async (req) => {
         if (diff >= 1 && diff <= 365) { cdays = diff; console.log('[ELOS] ===RETORNO_POR_DATA===', p.retomar_em, diff) }
       }
       const oneShot = Number.isFinite(cdays) && cdays >= 1 && cdays <= 365 ? new Date(Date.now() + cdays * 86400000).toISOString() : null
+      let cadFail = false
       if (cadence) {
-        await supabase.from('cadences').update({
+        const { error: cuErr } = await supabase.from('cadences').update({
           last_contacted_at: now, remind_at: oneShot, ...NAG_RESET,
         }).eq('id', cadence.id)
+        if (cuErr) { cadFail = true; console.error('[ELOS] ===ERRO_CADENCIA_UPD===', JSON.stringify(cuErr)) }
       } else if (oneShot || created) {
-        await supabase.from('cadences').insert({
+        const { error: ciErr } = await supabase.from('cadences').insert({
           contact_id: contactId, user_id: userId,
           interval_days: 30, last_contacted_at: now, remind_at: oneShot, ...NAG_RESET,
         })
+        if (ciErr) { cadFail = true; console.error('[ELOS] ===ERRO_CADENCIA_INS===', JSON.stringify(ciErr)) }
       }
+      if (cadFail && oneShot) throw new Error('cadencia_nao_gravada')
       const askNext = !oneShot && /^contato realizado\.?$/i.test(String(p.note ?? '').trim())
       return { name: p.contact_name || 'Contato', note: p.note, cadence: oneShot ? cdays : null, created, contactId, askNext }
     }
