@@ -284,7 +284,9 @@ serve(async (req) => {
 
       if (dueShown.length > 0) {
         const lines: string[] = []
+        let di = 0
         for (const d of dueShown) {
+          di++
           const { data: h } = await supabase
             .from('contact_history')
             .select('notes, next_step, contacted_at')
@@ -321,11 +323,11 @@ serve(async (req) => {
           } else tail = step ? `. Próximo passo: ${step}` : short ? `. Última vez: ${short}` : ''
           const dias = d.daysSince === 1 ? 'dia' : 'dias'
           const head = d.byReminder ? 'lembrete que você pediu' : `${d.daysSince} ${dias} sem contato`
-          lines.push(`• *${d.name}*${d.company ? ` (${d.company})` : ''}, ${head}${tail}`)
+          lines.push(`${dueShown.length > 1 ? `${di}.` : '•'} *${d.name}*${d.company ? ` (${d.company})` : ''}, ${head}${tail}`)
         }
         const total = dueShown.length + Math.max(dueExtra, 0)
         dueParts.push(
-          `${total === 1 ? 'Pedindo retomada hoje:' : `${total} relações pedindo retomada hoje:`}\n${lines.join('\n')}${dueExtra > 0 ? `\ne mais ${dueExtra} no painel` : ''}`
+          `${total === 1 ? 'Pedindo retomada hoje:' : `${total} relações pedindo retomada hoje:`}\n${lines.join('\n')}${dueExtra > 0 ? `\ne mais ${dueExtra} no painel` : ''}\n\n${dueShown.length > 1 ? 'Já falou? Responda com o número: *feito 1*, *adiar 1* (7 dias) ou *parar 1*.' : 'Já falou? Responda *feito*, *adiar* (7 dias) ou *parar*.'}`
         )
       }
 
@@ -348,6 +350,12 @@ serve(async (req) => {
       }
       if (ok) {
         sent++
+        // guarda a numeracao do resumo por 48h para as respostas "feito 1", "adiar 1", "parar 1"
+        try {
+          await supabase.from('processed_messages').delete().like('msg_key', `dg:${userId}:%`)
+          const rows = dueShown.map((x: any, i: number) => ({ msg_key: `dg:${userId}:${i + 1}:${x.contactId}` }))
+          if (rows.length > 0) await supabase.from('processed_messages').insert(rows)
+        } catch (_e) { /* best effort */ }
         // Convite: a partir do 2o dia de uso, depois de ver valor. Ate 3 lembretes, com 12 dias entre eles, e so enquanto sobrar convite.
         try {
           const age = now - Date.parse(String((profile as any).created_at ?? ''))
