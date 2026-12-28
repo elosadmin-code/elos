@@ -1497,7 +1497,7 @@ serve(async (req) => {
     }
     // acha um contato do usuario pelo nome (ou o ultimo registrado)
     // Varios contatos com o mesmo nome: guarda o pedido e pergunta qual deles
-    const askWhich = async (name: string, list: any[], act: any): Promise<string> => {
+    const askWhich = async (name: string, list: any[], act: any, mode?: 'fuzzy' | 'novo'): Promise<string> => {
       const shown = name.charAt(0).toUpperCase() + name.slice(1)
       if (list.length > 8) return `Tenho ${list.length} contatos com "${name}". Me diga o nome completo.`
       if (pickCreated) return `Também tenho mais de um "${name}". Peça esse depois, com o nome completo.`
@@ -1517,6 +1517,8 @@ serve(async (req) => {
       const { error: pkErr } = await supabase.from('processed_messages').insert({ msg_key: key })
       if (pkErr) return `Tenho ${list.length} contatos com "${name}". Me diga o nome completo.`
       pickCreated = true
+      if (mode === 'fuzzy') return `Não achei "${name}" exatamente. Você quis dizer:\n1. ${fmtPick(list[0])}\n\nResponda *1* para confirmar ou me diga o nome completo.`
+      if (mode === 'novo') return `Já tenho um ${shown} aqui:\n1. ${fmtPick(list[0])}\n\nResponda *1* se for ele. Se for outra pessoa, me mande o nome completo.`
       return `Tenho ${list.length} ${shown} aqui. Qual deles?\n${list.map((c: any, i: number) => `${i + 1}. ${fmtPick(c)}`).join('\n')}\n\nResponda com o número ou com a empresa.`
     }
 
@@ -1536,7 +1538,7 @@ serve(async (req) => {
       let found: any[] = []
       if (tt.length > 1) found = people.filter((c) => nk(c.name) === t)
       if (found.length === 0) found = people.filter((c) => { const nt = nk(c.name).split(' '); return tt.length > 0 && tt.every((w) => nt.some((x) => x.startsWith(w))) })
-      if (found.length === 0 && t) found = people.filter((c) => nk(c.name).includes(t))
+      if (found.length === 0 && t.length >= 3) found = people.filter((c) => (` ${nk(c.name)} `).includes(` ${t} `))
       // erro de digitacao ("Augsto" -> "Augusto"): so aceita se achar exatamente um candidato
       if (found.length === 0 && tt.length > 0) {
         const lev = (a: string, b: string): number => {
@@ -1557,7 +1559,14 @@ serve(async (req) => {
           const lim = w.length >= 8 ? 2 : 1
           return lev(w, x) <= lim || lev(w, x.slice(0, w.length)) <= lim
         }
-        found = people.filter((c) => { const nt = nk(c.name).split(' '); return tt.every((w) => nt.some((x) => x === w || x.startsWith(w) || near(w, x))) })
+        const soFonetico = people.filter((c) => { const nt = nk(c.name).split(' '); return tt.every((w) => nt.some((x) => x === w || x.startsWith(w) || (w.length >= 3 && phon(w) === phon(x)))) })
+        if (soFonetico.length > 0) found = soFonetico
+        else {
+          // so uma letra de diferenca (Mario/Maria): nunca age sem confirmar
+          const parecidos = people.filter((c) => { const nt = nk(c.name).split(' '); return tt.every((w) => nt.some((x) => x === w || x.startsWith(w) || near(w, x))) })
+          if (parecidos.length === 1) return { reply: await askWhich(targetName, parecidos, act, 'fuzzy'), err: 'fuzzy' }
+          found = parecidos
+        }
       }
       // Homonimos: se o pedido cita um cargo/empresa que so um deles tem, esse e o alvo
       if (found.length > 1 && (Array.isArray(act?.changes) || act?.target_hint)) {
@@ -1624,11 +1633,18 @@ serve(async (req) => {
             const rx = new RegExp(`(^|[^A-Za-zÀ-ÿ])${esc}(?![A-Za-zÀ-ÿ])`, 'gi')
             const { data: pend } = await supabase.from('agenda_items').select('id, title, contact_id')
               .eq('user_id', userId).is('notified_at', null)
-              .gte('event_at', new Date(Date.now() - 24 * 3600000).toISOString()).limit(200)
+              .gte('event_at', new Date(Date.now() - 24 * 3600000).toISOString()).limit(500)
+            const primeiro = oldN.split(/\s+/)[0]
+            const novoPrim = String(fields.name).split(/\s+/)[0]
+            const rxP = primeiro.length >= 3 && primeiro !== oldN ? new RegExp(`(^|[^A-Za-zÀ-ÿ])${primeiro.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-zÀ-ÿ])`, 'gi') : null
             for (const it of pend ?? []) {
-              if (!rx.test(String(it.title))) { rx.lastIndex = 0; continue }
-              rx.lastIndex = 0
-              const novo = String(it.title).replace(rx, (_m: string, pre: string) => `${pre}${fields.name}`)
+              const doContato = String(it.contact_id ?? '') === String(target.id)
+              const casaFull = rx.test(String(it.title)); rx.lastIndex = 0
+              const casaPrim = !!rxP && doContato && rxP.test(String(it.title)); if (rxP) rxP.lastIndex = 0
+              if (!casaFull && !casaPrim) continue
+              const novo = casaFull
+                ? String(it.title).replace(rx, (_m: string, pre: string) => `${pre}${fields.name}`)
+                : String(it.title).replace(rxP as RegExp, (_m: string, pre: string) => `${pre}${novoPrim}`)
               await supabase.from('agenda_items').update({ title: novo }).eq('id', it.id).eq('user_id', userId)
               console.log('[ELOS] ===AGENDA_TITULO_RENOMEADO===', it.id)
             }
@@ -1969,6 +1985,10 @@ serve(async (req) => {
           return { reply: await askWhich(String(p.contact_name), found2, p) }
         }
         const c = found2.length === 1 ? found2[0] : null
+        if (c && tt2.length === 1 && nk2(c.name).split(' ').length >= 2
+          && /\b(conheci|conhecendo|acabei de conhecer|conheco agora|novo contato|primeiro contato|me apresentaram|fui apresentad[oa]|nunca falei)\b/.test(keyOf(String(messageText)))) {
+          return { reply: await askWhich(String(p.contact_name), [c], p, 'novo') }
+        }
         if (c) {
           contactId = c.id
           p.contact_name = c.name

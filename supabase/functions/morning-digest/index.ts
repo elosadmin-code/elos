@@ -348,13 +348,35 @@ serve(async (req) => {
       }
       if (ok) {
         sent++
-        // Convite: so a partir do 2o dia de uso, depois de a pessoa ja ter visto valor (e uma unica vez)
+        // Convite: a partir do 2o dia de uso, depois de ver valor. Ate 3 lembretes, com 12 dias entre eles, e so enquanto sobrar convite.
         try {
           const age = now - Date.parse(String((profile as any).created_at ?? ''))
-          if (Number.isFinite(age) && age >= 2 * DAY && (await claim(`invtip:${userId}`))) {
-            await new Promise((r) => setTimeout(r, 1500))
-            const tip = 'Se o Elos está ajudando, mande *convidar* e eu te passo o seu link para trazer alguém de confiança.'
-            if (await sendWhatsApp(phone, tip)) await rememberAuto(supabase, userId, tip, lastSentId)
+          if (Number.isFinite(age) && age >= 2 * DAY) {
+            const k = [`invtip:${userId}`, `invtip2:${userId}`, `invtip3:${userId}`]
+            const { data: prev } = await supabase.from('processed_messages').select('msg_key, created_at').in('msg_key', k)
+            const when = (key: string): number | null => {
+              const r = (prev ?? []).find((x: any) => x.msg_key === key)
+              return r ? Date.parse(String((r as any).created_at)) : null
+            }
+            const t1 = when(k[0]); const t2 = when(k[1]); const t3 = when(k[2])
+            let tier = 0
+            if (t1 === null) tier = 1
+            else if (t2 === null && now - t1 >= 12 * DAY) tier = 2
+            else if (t2 !== null && t3 === null && now - t2 >= 12 * DAY) tier = 3
+            if (tier > 0) {
+              const { data: inv } = await supabase.from('profiles').select('invites_left').eq('id', userId).maybeSingle()
+              const left = (inv as any)?.invites_left ?? 3
+              if (left > 0 && (await claim(k[tier - 1]))) {
+                const tips = [
+                  `Você tem ${left} ${left === 1 ? 'convite' : 'convites'} do Elos. Quem entra pelo seu link começa com 7 dias grátis, sem cartão.\n\nQuem vem à sua cabeça: um sócio, um cliente, um amigo empresário? Mande *convidar* e eu te passo o link.`,
+                  `Ainda tem convite sobrando. Alguém que também vive de relacionamento ia gostar de ter o Elos? Mande *convidar* e o link vai pronto para encaminhar.`,
+                  `Se o Elos já faz parte da sua rotina, um convite é um bom presente para alguém. Mande *convidar* quando quiser.`,
+                ]
+                const tip = tips[tier - 1]
+                await new Promise((r) => setTimeout(r, 1500))
+                if (await sendWhatsApp(phone, tip)) await rememberAuto(supabase, userId, tip, lastSentId)
+              }
+            }
           }
         } catch (_e) { /* convite e best effort */ }
         for (const d of dueShown) {
