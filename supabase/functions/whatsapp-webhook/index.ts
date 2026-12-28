@@ -1,7 +1,7 @@
 // Elos — Webhook Z-API Omni
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
-import { accessFor } from "../_shared/access.ts"
+import { accessFor, brtDay } from "../_shared/access.ts"
 import { rememberAuto, sentId } from "../_shared/auto.ts"
 import { PLANS, createSubscriptionLink, deactivateLink, cancelSubscription, type Cycle, type PayMethod } from "../_shared/asaas.ts"
 
@@ -509,14 +509,18 @@ async function handle(req: Request): Promise<Response> {
       const founderCodes = (Deno.env.get('FOUNDER_CODES') || 'fundadorelos').split(',').map((c) => squash(c)).filter(Boolean)
       const isFounderInvite = founderCodes.some((c) => typed.includes(c))
       // convite pessoal: codigo "elos" + 5 caracteres, gerado para cada usuario (comando "convidar")
-      let inviter: { id: string; whatsapp_number: string | null; invites_left: number } | null = null
+      let inviter: { id: string; whatsapp_number: string | null; invites_left: number; subscription_status?: string | null } | null = null
       if (!isFounderInvite) {
         const m = typed.match(/elos[a-hjkmnp-z2-9]{5}/)
         if (m) {
-          const { data: inv } = await supabase.from('profiles').select('id, whatsapp_number, invites_left').eq('invite_code', m[0]).maybeSingle()
+          const { data: inv } = await supabase.from('profiles').select('id, whatsapp_number, invites_left, subscription_status').eq('invite_code', m[0]).maybeSingle()
           if (inv && (inv.invites_left ?? 0) > 0) inviter = inv as any
         }
       }
+      // convite de fundador: quem e fundador convida (ate 3 pessoas) e o convidado tambem entra como fundador,
+      // ate FOUNDER_REFERRALS_UNTIL (padrao 2027-01-31). Depois dessa data volta a ser 7 dias gratis.
+      const founderUntil = Deno.env.get('FOUNDER_REFERRALS_UNTIL') || '2027-01-31'
+      const inviterFounder = !!inviter && inviter.subscription_status === 'founder' && brtDay(Date.now()) <= founderUntil
       const validCode = isFounderInvite || !!inviter || codes.some((c) => typed.includes(c))
 
       const sendOmniTo = async (text: string): Promise<boolean> => {
@@ -579,7 +583,7 @@ async function handle(req: Request): Promise<Response> {
 
       if (newUserId) {
         const base: any = { id: newUserId, whatsapp_number: fullPhone }
-        if (isFounderInvite) base.subscription_status = 'founder'
+        if (isFounderInvite || inviterFounder) base.subscription_status = 'founder'
         if (inviter) base.invited_by = inviter.id
         // origem do cadastro: link com marca (useelos-tt, useelos-ig...), convite pessoal, fundador ou site sem marca
         const SRC_TAGS: Record<string, string> = { tt: 'tiktok', ig: 'instagram', yt: 'youtube', li: 'linkedin', cp: 'casapalermo', wa: 'whatsapp' }
@@ -620,13 +624,13 @@ async function handle(req: Request): Promise<Response> {
         `Oi, aqui é o Elos. 👋\n\n` +
         `Experimente agora: toque no + (ou no clipe) e envie um *contato salvo no seu celular*. Depois me diga, por texto ou áudio, quem é e quando quer retomar.\n\n` +
         `Exemplo: "Silvio, dono da Baú Distribuidora. Falar de novo dia 20/1."\n\n` +
-        (isFounderInvite
+        ((isFounderInvite || inviterFounder)
           ? `Você entrou como fundador do Elos, com acesso liberado.\n`
           : `7 dias grátis, sem cartão.\n`) +
         `Ao continuar, você aceita os Termos e a Política de Privacidade: useelos.com/termos`
       )
       // "Já quero assinar": quem chega pelo link de assinatura recebe logo a escolha do plano
-      if (!isFounderInvite && /assinar/.test(typed)) {
+      if (!isFounderInvite && !inviterFounder && /assinar/.test(typed)) {
         await sendOmniTo(`Como você quer já assinar, é só escolher o plano:\n\n*MENSAL*: ${PLANS.MONTHLY.text}\n*ANUAL*: ${PLANS.YEARLY.text}\n\nResponda *mensal* ou *anual* que eu te mando o link de pagamento.`)
       }
       return ok({ action: 'signup', userId: newUserId })
@@ -715,7 +719,7 @@ async function handle(req: Request): Promise<Response> {
           } catch (_e) { /* envio e best effort */ }
         }
         try {
-          const { data: me } = await supabase.from('profiles').select('invite_code, invites_left').eq('id', userId).maybeSingle()
+          const { data: me } = await supabase.from('profiles').select('invite_code, invites_left, subscription_status').eq('id', userId).maybeSingle()
           let code = me?.invite_code as string | null
           if (!code) {
             const alpha = 'abcdefghjkmnpqrstuvwxyz23456789'
@@ -730,7 +734,7 @@ async function handle(req: Request): Promise<Response> {
           if (left <= 0) {
             await sendNow('Você já usou todos os seus convites. Se quiser mais, me avise por aqui que eu libero.')
           } else {
-            await sendNow(`Este é o seu link de convite. Quem tocar nele já abre o WhatsApp com a mensagem pronta:\n\nhttps://useelos.com/convite/${code}\n\nVocê tem ${left} ${left === 1 ? 'convite' : 'convites'}. Cada pessoa entra com 7 dias grátis, sem cartão.`)
+            await sendNow(`Este é o seu link de convite. Quem tocar nele já abre o WhatsApp com a mensagem pronta:\n\nhttps://useelos.com/convite/${code}\n\nVocê tem ${left} ${left === 1 ? 'convite' : 'convites'}. ${me?.subscription_status === 'founder' && brtDay(Date.now()) <= (Deno.env.get('FOUNDER_REFERRALS_UNTIL') || '2027-01-31') ? 'Cada pessoa entra como fundadora do Elos, com acesso liberado, sem cartão.' : 'Cada pessoa entra com 7 dias grátis, sem cartão.'}`)
           }
         } catch (e) {
           console.error('[ELOS] ===ERRO_CONVITE===', JSON.stringify(e)?.slice(0, 300))
