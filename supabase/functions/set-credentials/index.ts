@@ -50,5 +50,24 @@ serve(async (req) => {
     return reply(500, { error: 'Nao consegui salvar agora. Tente de novo.' })
   }
   console.log('[ELOS-CRED] credenciais definidas, userId:', u.user.id)
+
+  // Aviso de seguranca pelo WhatsApp (canal verificado) + registro de auditoria. Best effort: nunca bloqueia a resposta.
+  try {
+    const when = new Date().toISOString()
+    await supabase.from('processed_messages').insert({ msg_key: `cred:${u.user.id}:${when}` })
+    const { data: pf } = await supabase.from('profiles').select('whatsapp_number').eq('id', u.user.id).maybeSingle()
+    const num = String(pf?.whatsapp_number || '').replace(/\D/g, '')
+    const channelId = Deno.env.get('ZAPI_INSTANCE_ID') || ''
+    const secret = Deno.env.get('ZAPI_SECRET_KEY') || ''
+    if (num && channelId && secret) {
+      const ident = num.startsWith('55') ? num : `55${num}`
+      const hora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })
+      await fetch(`https://api.omni.z-api.io/v1/channels/${channelId}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${secret}` },
+        body: JSON.stringify({ recipient: { identifier: ident }, content: { type: 'TEXT', body: { message: `Você definiu um e-mail e uma senha para entrar no painel do Elos (${hora}).\n\nA partir de agora, é só acessar app.useelos.com. Não foi você? Me responda aqui e eu cuido disso.` } } }),
+      })
+    }
+  } catch (e) { console.error('[ELOS-CRED] aviso falhou:', String(e).slice(0, 200)) }
   return reply(200, { ok: true, email })
 })
