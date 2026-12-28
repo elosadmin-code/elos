@@ -81,7 +81,7 @@ async function readBody(req: Request): Promise<any> {
   return JSON.parse(rawText)
 }
 
-serve(async (req) => {
+async function handle(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: { 'Access-Control-Allow-Origin': '*' } })
   }
@@ -2465,6 +2465,22 @@ serve(async (req) => {
       status: 500, headers: { 'Content-Type': 'application/json' }
     })
   }
+}
+
+// Responde 200 na hora e processa em segundo plano: a Z-API reenvia a mesma mensagem cerca de 1 minuto depois quando
+// a resposta demora (isso aparecia em 10 de 14 mensagens). O reenvio ja era descartado pela trava por msgId,
+// mas uma entrega perdida atrasava a mensagem em 1 minuto. Sem EdgeRuntime.waitUntil, mantem o comportamento antigo.
+serve(async (req: Request) => {
+  const rt = (globalThis as any).EdgeRuntime
+  if (req.method !== 'POST' || !rt || typeof rt.waitUntil !== 'function') return handle(req)
+  // le o corpo antes de responder: depois do 200 o fluxo da requisicao pode ser fechado
+  let req2: Request
+  try {
+    const buf = await req.arrayBuffer()
+    req2 = new Request(req.url, { method: req.method, headers: req.headers, body: buf })
+  } catch (_e) { return handle(req) }
+  rt.waitUntil(handle(req2).then((r) => { console.log('[ELOS] ===FIM_SEGUNDO_PLANO===', r.status) }).catch((e) => { console.error('[ELOS] ===ERRO_SEGUNDO_PLANO===', String(e).slice(0, 200)) }))
+  return new Response(JSON.stringify({ ok: true, queued: true }), { headers: { 'Content-Type': 'application/json' } })
 })
 
 function ok(data: object) {
