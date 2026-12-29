@@ -24,14 +24,14 @@ const B = [
 
 export function emptyDayMessage(i: EmptyDayInput): EmptyDayResult | null {
   if (i.dow === 0) return null
-  const head = 'Bom dia! Elos aqui.\n\n'
+  const head = 'Bom dia!\n\n'
   if (i.dow === 6) {
     if (i.newContacts7d > 0) return null
     return { variant: 'sab', text: `${head}Sábado é um bom dia para organizar a semana que vem. Quem merece um retorno na segunda? Me diga os nomes e eu já deixo marcado.` }
   }
   const idle = i.idleDays
-  if (idle <= 2) { const k = i.dayIndex % A.length; return { variant: `a${k}`, text: `${head}Hoje não há nada no Elos.\n\n${A[k]}` } }
-  if (idle <= 6) { const k = i.dayIndex % B.length; return { variant: `b${k}`, text: `${head}Hoje não há nada no Elos.\n\n${B[k]}` } }
+  if (idle <= 2) { const k = i.dayIndex % A.length; return { variant: `a${k}`, text: `${head}Hoje não há nada aqui no Elos.\n\n${A[k]}` } }
+  if (idle <= 6) { const k = i.dayIndex % B.length; return { variant: `b${k}`, text: `${head}Hoje não há nada aqui no Elos.\n\n${B[k]}` } }
   if (idle <= 13) {
     return { variant: 'c', text: `${head}Faz ${idle} dias que você não me conta ninguém. Quem merece um retorno esta semana? Um áudio de 20 segundos resolve.` }
   }
