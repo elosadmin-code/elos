@@ -11,6 +11,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { accessFor } from '../_shared/access.ts'
 import { rememberAuto, sentId } from '../_shared/auto.ts'
+import { emptyDayMessage } from '../_shared/emptyday.ts'
 
 let lastSentId: string | null = null
 
@@ -232,7 +233,36 @@ serve(async (req) => {
         for (const c of cn ?? []) agendaNames[c.id] = c.name
       }
 
-      if ((freshAll ?? []).length === 0 && dueList.length === 0 && agendaToday.length === 0) continue
+      if ((freshAll ?? []).length === 0 && dueList.length === 0 && agendaToday.length === 0) {
+        // Dia sem nada: mensagem de convite de uso (so em dia util, sabado condicional, nunca domingo). Mesma trava do resumo normal.
+        try {
+          const createdMs = Date.parse(String((profile as any).created_at ?? ''))
+          if (Number.isFinite(createdMs) && now - createdMs < DAY) continue // acabou de entrar: o boas-vindas ja cuida
+          const lastOf = async (table: string): Promise<number> => {
+            const { data: r } = await supabase.from(table).select('created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(1)
+            return r && r[0]?.created_at ? Date.parse(String(r[0].created_at)) : 0
+          }
+          const last = Math.max(await lastOf('contacts'), await lastOf('contact_history'), await lastOf('agenda_items'))
+          const idleDays = last ? Math.floor((now - last) / DAY) : 99
+          const { count: n7 } = await supabase.from('contacts').select('id', { count: 'exact', head: true }).eq('user_id', userId).gte('created_at', new Date(now - 7 * DAY).toISOString())
+          const brtNow = new Date(now - 3 * 3600000)
+          const msg = emptyDayMessage({ dow: brtNow.getUTCDay(), idleDays, dayIndex: Math.floor(brtNow.getTime() / DAY), newContacts7d: n7 ?? 0 })
+          if (msg) {
+            const ek = `digest:${userId}:${today}`
+            if (await claim(ek)) {
+              if (await sendWhatsApp(phone, msg.text)) {
+                sent++
+                await rememberAuto(supabase, userId, msg.text, lastSentId)
+                await supabase.from('processed_messages').insert({ msg_key: `cta:${userId}:${today}:${msg.variant}` })
+              } else {
+                failed++
+                await supabase.from('processed_messages').delete().eq('msg_key', ek)
+              }
+            } else { skipped++ }
+          }
+        } catch (e) { console.error('[ELOS-DIGEST] dia vazio:', String(e).slice(0, 200)) }
+        continue
+      }
 
       // Uma trava por usuario por dia: nunca manda duas mensagens na mesma manha
       const digestKey = `digest:${userId}:${today}`
