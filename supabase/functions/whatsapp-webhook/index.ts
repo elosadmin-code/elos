@@ -1693,6 +1693,20 @@ async function handle(req: Request): Promise<Response> {
       return ok({ skipped: 'too_short' })
     }
 
+    // Cumprimento de festa ("feliz ano novo", "igualmente", "pra voce tambem"): responde curto e nao registra nada
+    if (!pickAct) {
+      const gtxt = messageText.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
+      const festa = /\b(feliz (ano novo|2027|natal|ano)|boas festas|bom ano|otimo ano|excelente ano|ano novo|igualmente|voce tambem|vc tambem|tudo de bom|muito sucesso|prospero ano)\b/.test(gtxt)
+      const pedido = /\b(cadastra|cadastre|registra|registre|marca|marque|agenda|agende|anota|anote|lembra|lembre|me ajuda|falei|conversei|liguei|reuniao|apaga|apague|cancela|cancele|painel|convidar)\b/.test(gtxt)
+      if (festa && !pedido && gtxt.length <= 120) {
+        console.log('[ELOS] ===CUMPRIMENTO===')
+        if (await claimMessage(`ny:${userId}:${new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10)}`)) {
+          await replyToUser('Obrigado! Feliz 2027 pra você também. 🥂')
+        }
+        return ok({ action: 'greeting' })
+      }
+    }
+
     // Monta o conteúdo da mensagem (áudio já foi transcrito para messageText via Groq Whisper)
     const nowBr = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     const todayIso = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10)
