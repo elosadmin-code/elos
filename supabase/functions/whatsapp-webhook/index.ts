@@ -2140,6 +2140,34 @@ async function handle(req: Request): Promise<Response> {
           if (cs && cs.length === 1) contactId = cs[0].id
         }
       }
+      // Sem nome vindo da IA (ou sem casar): procura no titulo um contato que o usuario ja tem. Liga so se houver exatamente UM candidato.
+      if (!contactId) {
+        try {
+          const norm = (v: any): string => keyOf(String(v ?? '')).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
+          const nt = ` ${norm(title)} `
+          const { data: todos } = await supabase.from('contacts').select('id, name').eq('user_id', userId).limit(2000)
+          const lista = (todos ?? []).map((c: any) => ({ id: String(c.id), n: norm(c.name) })).filter((c) => c.n.length >= 3)
+          const contaPrim = new Map<string, number>()
+          for (const c of lista) { const f = c.n.split(' ')[0]; contaPrim.set(f, (contaPrim.get(f) ?? 0) + 1) }
+          const kt = keyOf(String(title))
+          const porNomeCompleto = lista.filter((c) => c.n.includes(' ') && nt.includes(` ${c.n} `))
+          const porPrimeiro = lista.filter((c) => {
+            const toks = c.n.split(' ')
+            const f = toks[0]
+            if (f.length < 3 || contaPrim.get(f) !== 1 || !nt.includes(` ${f} `)) return false
+            if (toks.length === 1) return true
+            // contato com sobrenome: se o titulo traz outro sobrenome logo depois do primeiro nome, e outra pessoa
+            const m = new RegExp(`(^|[^a-z0-9])${f}(?![a-z0-9])`).exec(kt)
+            if (!m) return false
+            const resto = String(title).trim().slice(m.index + m[1].length + f.length)
+            const nx = /^\s+([A-ZÀ-Ý][A-Za-zÀ-ÿ]+)/.exec(resto)
+            return !(nx && !toks.includes(norm(nx[1])))
+          })
+          const hits = porNomeCompleto.length > 0 ? porNomeCompleto : porPrimeiro
+          const ids = Array.from(new Set(hits.map((h) => h.id)))
+          if (ids.length === 1) { contactId = String(ids[0]); console.log('[ELOS] ===AGENDA_LIGADA_PELO_TITULO===') }
+        } catch (e) { console.error('[ELOS] ===ERRO_LIGA_TITULO===', String(e).slice(0, 150)) }
+      }
       const nowMs = Date.now()
       const leadMs = 3600000
       let notifyAt: Date | null = null
