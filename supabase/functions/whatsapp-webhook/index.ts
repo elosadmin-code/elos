@@ -1674,6 +1674,17 @@ async function handle(req: Request): Promise<Response> {
             await supabase.from('processed_messages').delete().like('msg_key', `${prefix}%`)
             pickAct = payload.a
             pickContact = chosen
+            // o compromisso da mesma mensagem ja foi criado sem contato: liga ao contato escolhido (so se houver um unico candidato)
+            try {
+              const primeiro = kk(chosen.name).split(' ')[0]
+              const { data: rec } = await supabase.from('agenda_items').select('id, title').eq('user_id', userId).is('contact_id', null)
+                .gte('created_at', new Date(Date.now() - 15 * 60 * 1000).toISOString())
+              const cand = (rec ?? []).filter((r: any) => kk(r.title).split(' ').includes(primeiro))
+              if (cand.length === 1) {
+                await supabase.from('agenda_items').update({ contact_id: chosen.id }).eq('id', (cand[0] as any).id).eq('user_id', userId).is('contact_id', null)
+                console.log('[ELOS] ===AGENDA_LIGADA_PELA_ESCOLHA===')
+              }
+            } catch (_e) { /* best effort */ }
             try { await supabase.from('processed_messages').delete().like('msg_key', `pdone:${userId}%`); await supabase.from('processed_messages').insert({ msg_key: `pdone:${userId}` }) } catch (_e) { /* best effort */ }
           }
         }
@@ -1738,7 +1749,13 @@ async function handle(req: Request): Promise<Response> {
             const d = new Date(a.event_at)
             const dia = d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '').replace(',', '')
             const hr = a.all_day ? 'dia todo' : d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).replace(':00', 'h').replace(':', 'h')
-            const quem = a.contact_id && nomes.get(String(a.contact_id)) ? ` (${nomes.get(String(a.contact_id))})` : ''
+            let quem = ''
+            if (a.contact_id && nomes.get(String(a.contact_id))) {
+              const nc = String(nomes.get(String(a.contact_id)))
+              const [nmC, ...resto] = nc.split(', ')
+              const nn = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+              quem = nn(String(a.title ?? '')).includes(nn(nmC)) ? (resto.length ? ` (${resto.join(', ')})` : '') : ` (${nc})`
+            }
             return `• *${dia}, ${hr}*\n${String(a.title ?? '').trim()}${quem}`
           })
           const mais = itens.length > 12 ? `\n\n+ ${itens.length - 12} compromissos depois desses.` : ''
