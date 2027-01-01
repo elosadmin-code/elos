@@ -5,6 +5,7 @@ import Sidebar from './components/Sidebar'
 import Dashboard from './pages/Dashboard'
 import Contacts from './pages/Contacts'
 import Cadences from './pages/Cadences'
+import Calendar from './pages/Calendar'
 import Settings from './pages/Settings'
 import ContactDrawer from './components/ContactDrawer'
 import './App.css'
@@ -96,6 +97,13 @@ export default function App() {
           <Cadences
             contacts={contacts}
             loading={contactsLoading}
+            onSelectContact={setSelectedContact}
+          />
+        )}
+        {page === 'calendar' && (
+          <Calendar
+            contacts={contacts}
+            userId={session.user.id}
             onSelectContact={setSelectedContact}
           />
         )}
