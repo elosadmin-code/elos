@@ -1716,14 +1716,12 @@ async function handle(req: Request): Promise<Response> {
       if (sobreAgenda && perguntando && !criando && atxt.length <= 110) {
         console.log('[ELOS] ===CONSULTA_AGENDA===')
         const agora = Date.now()
-        const dias = /\bhoje\b/.test(atxt) ? 1 : /\bamanha\b/.test(atxt) ? 2 : /\bsemana\b/.test(atxt) ? 7 : 30
-        const hojeIni = new Date(new Date(agora - 3 * 3600000).toISOString().slice(0, 10) + 'T03:00:00Z').getTime()
-        const fim = hojeIni + dias * 86400000
-        const soAmanha = /\bamanha\b/.test(atxt)
-        const ini = soAmanha ? hojeIni + 86400000 : agora - 30 * 60000
+        const per = lerPeriodoAgenda(atxt, agora)
+        const ini = per.ini
+        const fim = per.fim
         const { data: ag } = await supabase.from('agenda_items').select('title, event_at, all_day, contact_id')
           .eq('user_id', userId).gte('event_at', new Date(ini).toISOString()).lt('event_at', new Date(fim).toISOString())
-          .order('event_at', { ascending: true }).limit(40)
+          .order('event_at', { ascending: true }).limit(60)
         const itens = ag ?? []
         const ids = Array.from(new Set(itens.map((a: any) => a.contact_id).filter(Boolean)))
         const nomes = new Map<string, string>()
@@ -1731,7 +1729,7 @@ async function handle(req: Request): Promise<Response> {
           const { data: cs } = await supabase.from('contacts').select('id, name, company').in('id', ids as string[])
           for (const c of cs ?? []) nomes.set(String((c as any).id), [(c as any).name, (c as any).company].filter(Boolean).join(', '))
         }
-        const quando = dias === 1 ? 'de hoje' : soAmanha ? 'de amanhã' : dias === 7 ? 'dos próximos 7 dias' : 'dos próximos 30 dias'
+        const quando = per.label
         let resp = ''
         if (itens.length === 0) {
           resp = `Você não tem compromissos ${quando} na agenda.\n\nPara marcar, é só me dizer, por exemplo: "reunião com o João quinta às 15h".`
@@ -2840,6 +2838,55 @@ async function handle(req: Request): Promise<Response> {
 // Responde 200 na hora e processa em segundo plano: a Z-API reenvia a mesma mensagem cerca de 1 minuto depois quando
 // a resposta demora (isso aparecia em 10 de 14 mensagens). O reenvio ja era descartado pela trava por msgId,
 // mas uma entrega perdida atrasava a mensagem em 1 minuto. Sem EdgeRuntime.waitUntil, mantem o comportamento antigo.
+// Le o periodo pedido numa pergunta sobre a agenda ("ultima semana de janeiro", "semana que vem", "em fevereiro", "amanha")
+function lerPeriodoAgenda(t: string, agora: number): { ini: number; fim: number; label: string } {
+  const DIA = 86400000
+  const br = new Date(agora - 3 * 3600000)
+  const Y = br.getUTCFullYear(), M = br.getUTCMonth(), D = br.getUTCDate()
+  const dia = (y: number, m: number, d: number) => Date.UTC(y, m, d, 3, 0, 0)
+  const hojeIni = dia(Y, M, D)
+  const fmt = (ms: number) => { const x = new Date(ms - 3 * 3600000); return String(x.getUTCDate()).padStart(2, '0') + '/' + String(x.getUTCMonth() + 1).padStart(2, '0') }
+  const desdeAgora = agora - 30 * 60000
+  const meses = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
+  const mIdx = meses.findIndex((m) => new RegExp('\\b' + m + '\\b').test(t))
+  if (mIdx >= 0) {
+    let y = Y
+    const dist = (yy: number) => Math.abs(dia(yy, mIdx, 15) - hojeIni)
+    if (dist(Y + 1) < dist(Y)) y = Y + 1
+    else if (dist(Y - 1) < dist(Y)) y = Y - 1
+    const ultimo = new Date(Date.UTC(y, mIdx + 1, 0)).getUTCDate()
+    const nome = meses[mIdx]
+    const ord: Array<[RegExp, number]> = [[/\bprimeira semana\b/, 1], [/\bsegunda semana\b/, 8], [/\bterceira semana\b/, 15], [/\bquarta semana\b/, 22]]
+    if (/\bultima semana\b/.test(t)) {
+      return { ini: dia(y, mIdx, ultimo - 7), fim: dia(y, mIdx, ultimo) + DIA, label: `entre ${fmt(dia(y, mIdx, ultimo - 7))} e ${fmt(dia(y, mIdx, ultimo))}` }
+    }
+    for (const [re, d0] of ord) {
+      if (re.test(t)) return { ini: dia(y, mIdx, d0), fim: dia(y, mIdx, d0 + 7), label: `entre ${fmt(dia(y, mIdx, d0))} e ${fmt(dia(y, mIdx, d0 + 6))}` }
+    }
+    if (/\b(comeco|inicio)\b/.test(t)) return { ini: dia(y, mIdx, 1), fim: dia(y, mIdx, 11), label: `do começo de ${nome}` }
+    if (/\bmeio\b/.test(t)) return { ini: dia(y, mIdx, 10), fim: dia(y, mIdx, 21), label: `do meio de ${nome}` }
+    if (/\b(fim|final)\b/.test(t)) return { ini: dia(y, mIdx, 21), fim: dia(y, mIdx, ultimo) + DIA, label: `do fim de ${nome}` }
+    const ini = dia(y, mIdx, 1)
+    return { ini: y === Y && mIdx === M ? Math.max(ini, desdeAgora) : ini, fim: dia(y, mIdx + 1, 1), label: `de ${nome}` }
+  }
+  if (/\bdepois de amanha\b/.test(t)) return { ini: hojeIni + 2 * DIA, fim: hojeIni + 3 * DIA, label: 'de depois de amanhã' }
+  if (/\bamanha\b/.test(t)) return { ini: hojeIni + DIA, fim: hojeIni + 2 * DIA, label: 'de amanhã' }
+  if (/\bontem\b/.test(t)) return { ini: hojeIni - DIA, fim: hojeIni, label: 'de ontem' }
+  if (/\bhoje\b/.test(t)) return { ini: desdeAgora, fim: hojeIni + DIA, label: 'de hoje' }
+  const dow = br.getUTCDay()
+  const segSeg = hojeIni + (dow === 0 ? 1 : 8 - dow) * DIA
+  if (/\b(semana que vem|proxima semana|semana seguinte)\b/.test(t)) return { ini: segSeg, fim: segSeg + 7 * DIA, label: `da semana que vem (${fmt(segSeg)} a ${fmt(segSeg + 6 * DIA)})` }
+  if (/\b(fim de semana|final de semana)\b/.test(t)) {
+    const sab = dow === 0 ? hojeIni - DIA : hojeIni + ((6 - dow + 7) % 7) * DIA
+    return { ini: Math.max(desdeAgora, sab), fim: sab + 2 * DIA, label: 'do fim de semana' }
+  }
+  if (/\b(essa|esta|dessa|desta|nessa|nesta) semana\b/.test(t)) return { ini: desdeAgora, fim: segSeg, label: `desta semana (até ${fmt(segSeg - DIA)})` }
+  if (/\b(mes que vem|proximo mes)\b/.test(t)) return { ini: dia(Y, M + 1, 1), fim: dia(Y, M + 2, 1), label: `do mês que vem (${meses[(M + 1) % 12]})` }
+  if (/\b(esse|este|desse|deste|neste|nesse) mes\b/.test(t)) return { ini: desdeAgora, fim: dia(Y, M + 1, 1), label: `de ${meses[M]}, daqui para frente` }
+  if (/\bsemana\b/.test(t)) return { ini: desdeAgora, fim: hojeIni + 7 * DIA, label: 'dos próximos 7 dias' }
+  return { ini: desdeAgora, fim: hojeIni + 30 * DIA, label: 'dos próximos 30 dias' }
+}
+
 serve(async (req: Request) => {
   const rt = (globalThis as any).EdgeRuntime
   if (req.method !== 'POST' || !rt || typeof rt.waitUntil !== 'function') return handle(req)
