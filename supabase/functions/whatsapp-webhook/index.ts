@@ -1752,6 +1752,7 @@ async function handle(req: Request): Promise<Response> {
         }
 
         // "o que tenho marcado com Joao Kepler": compromissos daquela pessoa, qualquer data futura
+        let deixaParaIA = false
         let nomeQ = ''
         const mp = atxt.match(/\bcom (?:(?:o|a|os|as|um|uma) )?([a-z][a-z ]{1,40})$/)
         if (mp) nomeQ = mp[1].replace(/\b(por favor|por obsequio|agora|hoje|amanha|nesta semana|nessa semana|essa semana|esta semana|semana que vem|mes que vem|marcado|agendado)\b.*$/, '').trim()
@@ -1760,6 +1761,8 @@ async function handle(req: Request): Promise<Response> {
         if (toks.length > 0 && !/\b(semana|mes|dia|ano)\b/.test(nomeQ)) {
           const { data: cs } = await supabase.from('contacts').select('id, name, company').eq('user_id', userId)
           const hitsC = (cs ?? []).filter((c: any) => { const h = nn(`${c.name} ${c.company ?? ''}`); return toks.every((t) => h.includes(t)) })
+          if (hitsC.length > 1) deixaParaIA = true
+          else {
           const idsC = new Set(hitsC.map((c: any) => String(c.id)))
           const { data: todos } = await supabase.from('agenda_items').select('title, event_at, all_day, contact_id').eq('user_id', userId)
             .gte('event_at', new Date(agora - 30 * 60000).toISOString()).lt('event_at', new Date(agora + 400 * 86400000).toISOString())
@@ -1781,8 +1784,10 @@ async function handle(req: Request): Promise<Response> {
           }
           await replyToUser(respP)
           return ok({ action: 'agenda_query', pessoa: true, n: doNome.length })
+          }
         }
 
+        if (!deixaParaIA) {
         const per = lerPeriodoAgenda(atxt, agora)
         const ini = per.ini
         const fim = per.fim
@@ -1805,6 +1810,7 @@ async function handle(req: Request): Promise<Response> {
         }
         await replyToUser(resp)
         return ok({ action: 'agenda_query', n: itens.length })
+        }
       }
     }
 
@@ -2666,8 +2672,8 @@ async function handle(req: Request): Promise<Response> {
         let agendaTxt = '(nenhum compromisso recente ou próximo)'
         try {
           const { data: ag } = await supabase.from('agenda_items').select('title, event_at, notify_at, notified_at, all_day')
-            .eq('user_id', userId).gte('event_at', new Date(Date.now() - 36 * 3600000).toISOString()).lte('event_at', new Date(Date.now() + 14 * 86400000).toISOString())
-            .order('event_at', { ascending: true }).limit(12)
+            .eq('user_id', userId).gte('event_at', new Date(Date.now() - 36 * 3600000).toISOString()).lte('event_at', new Date(Date.now() + 200 * 86400000).toISOString())
+            .order('event_at', { ascending: true }).limit(60)
           const f = (iso: string) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
           if (ag && ag.length) agendaTxt = ag.map((a: any) => `- ${a.title}: compromisso ${a.all_day ? 'sem hora, em ' + f(a.event_at).slice(0, 5) : f(a.event_at)}; aviso ${a.notify_at ? 'marcado para ' + f(a.notify_at) : 'nenhum'}${a.notified_at ? ' (já enviado)' : ''}`).join('\n')
         } catch { /* sem agenda no contexto */ }
