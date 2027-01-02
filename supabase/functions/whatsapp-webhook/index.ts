@@ -1723,10 +1723,66 @@ async function handle(req: Request): Promise<Response> {
       const atxt = messageText.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
       const sobreAgenda = /\b(compromissos?|minha agenda|meus lembretes|minhas reunioes|proximas reunioes|reunioes marcadas|o que (eu )?tenho|que tenho (hoje|amanha|essa semana|esta semana|marcado|agendado))\b/.test(atxt)
       const perguntando = /\b(quais|qual|quando|o que|que compromissos|tenho|mostra|mostre|me mostra|lista|liste|listar|ver|consulta|proximos?|proximas?)\b/.test(atxt)
-      const criando = /\b(marca|marque|marcar|coloca|coloque|bota|bote|anota|anote|agende|agendar|cadastra|cadastre|apaga|apague|cancela|cancele|remarca|remarque|adia|adie|muda|mude|troca|troque|me lembra|me lembre|lembra de|lembre de)\b/.test(atxt) || /\b\d{1,2}\s?(h|horas|hrs)\b/.test(atxt) || /\b\d{1,2}\s?(de|\/)\s?\w+/.test(atxt)
-      if (sobreAgenda && perguntando && !criando && atxt.length <= 110) {
+      const criando = /\b(marca|marque|marcar|coloca|coloque|bota|bote|anota|anote|agende|agendar|cadastra|cadastre|apaga|apague|cancela|cancele|remarca|remarque|adia|adie|muda|mude|troca|troque|me lembra|me lembre|lembra de|lembre de)\b/.test(atxt) || /\b\d{1,2}\s?(h|horas|hrs)\b/.test(atxt)
+      if (sobreAgenda && perguntando && !criando && atxt.length <= 120) {
         console.log('[ELOS] ===CONSULTA_AGENDA===')
         const agora = Date.now()
+        const nn = (v: any) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+        const fmtDia = (ms: number) => new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '').replace(',', '')
+        const fmtCurto = (ms: number) => new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' })
+        const linhaItem = (a: any, nomes: Map<string, string>, comContato: boolean): string => {
+          const d = new Date(a.event_at)
+          const hr = a.all_day ? 'dia todo' : d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).replace(':00', 'h').replace(':', 'h')
+          let quem = ''
+          if (comContato && a.contact_id && nomes.get(String(a.contact_id))) {
+            const nc = String(nomes.get(String(a.contact_id)))
+            const [nmC, ...resto] = nc.split(', ')
+            quem = nn(a.title).includes(nn(nmC)) ? (resto.length ? ` (${resto.join(', ')})` : '') : ` (${nc})`
+          }
+          return `• *${fmtDia(d.getTime())}, ${hr}*\n${String(a.title ?? '').trim()}${quem}`
+        }
+        const carregaNomes = async (its: any[]) => {
+          const ids = Array.from(new Set(its.map((a: any) => a.contact_id).filter(Boolean)))
+          const m = new Map<string, string>()
+          if (ids.length > 0) {
+            const { data: cs } = await supabase.from('contacts').select('id, name, company').in('id', ids as string[])
+            for (const c of cs ?? []) m.set(String((c as any).id), [(c as any).name, (c as any).company].filter(Boolean).join(', '))
+          }
+          return m
+        }
+
+        // "o que tenho marcado com Joao Kepler": compromissos daquela pessoa, qualquer data futura
+        let nomeQ = ''
+        const mp = atxt.match(/\bcom (?:(?:o|a|os|as|um|uma) )?([a-z][a-z ]{1,40})$/)
+        if (mp) nomeQ = mp[1].replace(/\b(por favor|por obsequio|agora|hoje|amanha|nesta semana|nessa semana|essa semana|esta semana|semana que vem|mes que vem|marcado|agendado)\b.*$/, '').trim()
+        const stopN = new Set(['o', 'a', 'os', 'as', 'de', 'da', 'do', 'das', 'dos', 'e'])
+        const toks = nomeQ.split(' ').filter((w) => w && !stopN.has(w))
+        if (toks.length > 0 && !/\b(semana|mes|dia|ano)\b/.test(nomeQ)) {
+          const { data: cs } = await supabase.from('contacts').select('id, name, company').eq('user_id', userId)
+          const hitsC = (cs ?? []).filter((c: any) => { const h = nn(`${c.name} ${c.company ?? ''}`); return toks.every((t) => h.includes(t)) })
+          const idsC = new Set(hitsC.map((c: any) => String(c.id)))
+          const { data: todos } = await supabase.from('agenda_items').select('title, event_at, all_day, contact_id').eq('user_id', userId)
+            .gte('event_at', new Date(agora - 30 * 60000).toISOString()).lt('event_at', new Date(agora + 400 * 86400000).toISOString())
+            .order('event_at', { ascending: true }).limit(300)
+          const doNome = (todos ?? []).filter((a: any) => (a.contact_id && idsC.has(String(a.contact_id))) || toks.every((t) => nn(a.title).includes(t)))
+          const rotulo = hitsC.length === 1 ? [(hitsC[0] as any).name, (hitsC[0] as any).company].filter(Boolean).join(', ') : nomeQ.split(' ').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+          let respP = ''
+          if (doNome.length > 0) {
+            const nomesP = new Map<string, string>()
+            const lin = doNome.slice(0, 12).map((a: any) => linhaItem(a, nomesP, false))
+            const maisP = doNome.length > 12 ? `\n\n+ ${doNome.length - 12} compromissos depois desses, até ${fmtCurto(new Date((doNome[doNome.length - 1] as any).event_at).getTime())}.` : ''
+            respP = `📅 Seus compromissos com *${rotulo}*:\n\n${lin.join('\n\n')}${maisP}`
+          } else {
+            const { data: passado } = await supabase.from('agenda_items').select('title, event_at, all_day, contact_id').eq('user_id', userId)
+              .lt('event_at', new Date(agora - 30 * 60000).toISOString()).order('event_at', { ascending: false }).limit(300)
+            const ult = (passado ?? []).find((a: any) => (a.contact_id && idsC.has(String(a.contact_id))) || toks.every((t) => nn(a.title).includes(t)))
+            if (hitsC.length === 0 && !ult) respP = `Não encontrei ninguém com esse nome no seu Elos, nem compromisso com ele na agenda.`
+            else respP = `Você não tem nenhum compromisso futuro com *${rotulo}* na agenda.` + (ult ? `\n\nO último foi em ${fmtCurto(new Date((ult as any).event_at).getTime())}: ${String((ult as any).title ?? '').trim()}.` : '') + `\n\nPara marcar, é só me dizer, por exemplo: "reunião com ${nomeQ.split(' ')[0] ? nomeQ.split(' ')[0].charAt(0).toUpperCase() + nomeQ.split(' ')[0].slice(1) : 'ele'} quinta às 15h".`
+          }
+          await replyToUser(respP)
+          return ok({ action: 'agenda_query', pessoa: true, n: doNome.length })
+        }
+
         const per = lerPeriodoAgenda(atxt, agora)
         const ini = per.ini
         const fim = per.fim
@@ -1734,31 +1790,17 @@ async function handle(req: Request): Promise<Response> {
           .eq('user_id', userId).gte('event_at', new Date(ini).toISOString()).lt('event_at', new Date(fim).toISOString())
           .order('event_at', { ascending: true }).limit(60)
         const itens = ag ?? []
-        const ids = Array.from(new Set(itens.map((a: any) => a.contact_id).filter(Boolean)))
-        const nomes = new Map<string, string>()
-        if (ids.length > 0) {
-          const { data: cs } = await supabase.from('contacts').select('id, name, company').in('id', ids as string[])
-          for (const c of cs ?? []) nomes.set(String((c as any).id), [(c as any).name, (c as any).company].filter(Boolean).join(', '))
-        }
+        const nomes = await carregaNomes(itens)
         const quando = per.label
         let resp = ''
         if (itens.length === 0) {
           resp = `Você não tem compromissos ${quando} na agenda.\n\nPara marcar, é só me dizer, por exemplo: "reunião com o João quinta às 15h".`
         } else {
-          const linhas = itens.slice(0, 12).map((a: any) => {
-            const d = new Date(a.event_at)
-            const dia = d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '').replace(',', '')
-            const hr = a.all_day ? 'dia todo' : d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).replace(':00', 'h').replace(':', 'h')
-            let quem = ''
-            if (a.contact_id && nomes.get(String(a.contact_id))) {
-              const nc = String(nomes.get(String(a.contact_id)))
-              const [nmC, ...resto] = nc.split(', ')
-              const nn = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-              quem = nn(String(a.title ?? '')).includes(nn(nmC)) ? (resto.length ? ` (${resto.join(', ')})` : '') : ` (${nc})`
-            }
-            return `• *${dia}, ${hr}*\n${String(a.title ?? '').trim()}${quem}`
-          })
-          const mais = itens.length > 12 ? `\n\n+ ${itens.length - 12} compromissos depois desses.` : ''
+          const linhas = itens.slice(0, 12).map((a: any) => linhaItem(a, nomes, true))
+          const resto = itens.length - 12
+          const mais = resto > 0
+            ? `\n\n+ ${resto} ${resto === 1 ? 'compromisso' : 'compromissos'} entre ${fmtCurto(new Date((itens[12] as any).event_at).getTime())} e ${fmtCurto(new Date((itens[itens.length - 1] as any).event_at).getTime())}.\nPara ver, peça por período: "compromissos da semana que vem" ou "de fevereiro".`
+            : ''
           resp = `📅 Seus compromissos ${quando}:\n\n${linhas.join('\n\n')}${mais}`
         }
         await replyToUser(resp)
@@ -2865,6 +2907,26 @@ function lerPeriodoAgenda(t: string, agora: number): { ini: number; fim: number;
   const fmt = (ms: number) => { const x = new Date(ms - 3 * 3600000); return String(x.getUTCDate()).padStart(2, '0') + '/' + String(x.getUTCMonth() + 1).padStart(2, '0') }
   const desdeAgora = agora - 30 * 60000
   const meses = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
+  {
+    const mesRe = meses.join('|')
+    const m1 = t.match(new RegExp('\\bdia (\\d{1,2}) (?:de )?(' + mesRe + ')\\b')) || t.match(new RegExp('\\b(\\d{1,2}) de (' + mesRe + ')\\b'))
+    const m2 = t.match(/\bdia (\d{1,2}) (\d{1,2})\b/)
+    const m3 = t.match(/\bdia (\d{1,2})\b/)
+    let dd = 0, mo = -1, explicito = false
+    if (m1) { dd = Number(m1[1]); mo = meses.indexOf(m1[2]); explicito = true }
+    else if (m2 && Number(m2[2]) >= 1 && Number(m2[2]) <= 12) { dd = Number(m2[1]); mo = Number(m2[2]) - 1; explicito = true }
+    else if (m3) { dd = Number(m3[1]); mo = dd >= D ? M : M + 1 }
+    if (dd >= 1 && dd <= 31 && mo >= 0) {
+      let y = Y
+      if (explicito) {
+        const dist = (yy: number) => Math.abs(dia(yy, mo, dd) - hojeIni)
+        if (dist(Y + 1) < dist(Y)) y = Y + 1
+        else if (dist(Y - 1) < dist(Y)) y = Y - 1
+      }
+      const ini = dia(y, mo, dd)
+      return { ini: ini === hojeIni ? desdeAgora : ini, fim: ini + DIA, label: `do dia ${fmt(ini)}` }
+    }
+  }
   const mIdx = meses.findIndex((m) => new RegExp('\\b' + m + '\\b').test(t))
   if (mIdx >= 0) {
     let y = Y
