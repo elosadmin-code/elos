@@ -38,6 +38,53 @@ function gridDays(year, month) {
 }
 function iso(date, time) { return time ? `${date}T${time}:00-03:00` : `${date}T09:00:00-03:00` }
 
+function normTxt(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() }
+
+// Busca por nome, sobrenome ou empresa; as opcoes aparecem num popup para clicar e vincular
+function ContactPicker({ contacts, value, onChange }) {
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState(false)
+  const sel = contacts.find((c) => c.id === value)
+  const opts = useMemo(() => {
+    const toks = normTxt(q).split(/\s+/).filter(Boolean)
+    const list = toks.length
+      ? contacts.filter((c) => { const h = normTxt(`${c.name} ${c.company || ''}`); return toks.every((t) => h.includes(t)) })
+      : contacts
+    return list.slice(0, 8)
+  }, [q, contacts])
+  if (sel) {
+    return (
+      <div className="cal-picked">
+        <div className="cal-picked-name">{sel.name}{sel.company ? <span>, {sel.company}</span> : null}</div>
+        <button type="button" className="cal-picked-x" aria-label="Remover vínculo" onClick={() => { onChange(''); setQ('') }}>×</button>
+      </div>
+    )
+  }
+  return (
+    <div className="cal-picker">
+      <input
+        type="text" value={q} autoComplete="off" placeholder="Digite o nome ou a empresa (opcional)"
+        onChange={(e) => { setQ(e.target.value); setOpen(true) }}
+        onFocus={(e) => { setOpen(true); const el = e.target; if (window.innerWidth <= 640) setTimeout(() => { try { el.scrollIntoView({ block: 'start', behavior: 'smooth' }) } catch (_e) { /* ignora */ } }, 250) }}
+        onBlur={() => setTimeout(() => setOpen(false), 120)}
+      />
+      {open && (
+        <ul className="cal-picker-pop">
+          {opts.length === 0 && <li className="cal-picker-empty">Ninguém com esse nome ou empresa</li>}
+          {opts.map((c) => (
+            <li key={c.id}>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(c.id); setQ(''); setOpen(false) }}>
+                <span className="cal-picker-name">{c.name}</span>
+                {c.company ? <span className="cal-picker-co">{c.company}</span> : null}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 export default function Calendar({ contacts, userId, onSelectContact }) {
   const now = brParts(Date.now()).date.split('-').map(Number)
   const [cursor, setCursor] = useState({ y: now[0], m: now[1] - 1 })
@@ -215,12 +262,10 @@ export default function Calendar({ contacts, userId, onSelectContact }) {
                 <input type="checkbox" checked={editing.allDay} onChange={(e) => setEditing({ ...editing, allDay: e.target.checked, notify: e.target.checked ? false : editing.notify, time: e.target.checked ? '' : editing.time })} />
                 Dia todo (aparece no resumo das 7h30)
               </label>
-              <label>Com quem
-                <select value={editing.contactId} onChange={(e) => setEditing({ ...editing, contactId: e.target.value })}>
-                  <option value="">Ninguém em especial</option>
-                  {sortedContacts.map((c) => <option key={c.id} value={c.id}>{c.name}{c.company ? `, ${c.company}` : ''}</option>)}
-                </select>
-              </label>
+              <div className="cal-field">
+                <span>Com quem</span>
+                <ContactPicker contacts={sortedContacts} value={editing.contactId} onChange={(id) => setEditing({ ...editing, contactId: id })} />
+              </div>
               <label className="cal-check">
                 <input type="checkbox" checked={editing.notify && !editing.allDay} disabled={editing.allDay} onChange={(e) => setEditing({ ...editing, notify: e.target.checked })} />
                 Me avisar no WhatsApp 1h antes
